@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kickabout 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;800&display=swap">
+<style>
+  /* Layout: full-bleed 3D stage with a thin floating HUD (title + reset) and a bottom hint. Single deliberate floodlit-night look. */
+  :root {
+    --surround: #16261d;
+    --hud-bg: rgba(10, 22, 15, 0.72);
+    --hud-fg: #eef3e8;
+    --hud-muted: #b7c7b4;
+    --accent: #ffd23f;
+    --accent-ink: #1b1600;
+    --font-display: "Saira Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body {
+    background: var(--surround);
+    color: var(--hud-fg);
+    font-family: var(--font-display);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #stage { position: fixed; inset: 0; }
+  #c { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #c.dragging { cursor: grabbing; }
+  .hud {
+    position: fixed; left: 0; right: 0; top: 0;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+    pointer-events: none;
+  }
+  .brand {
+    background: var(--hud-bg);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.2;
+  }
+  .brand span { color: var(--accent); }
+  #reset {
+    pointer-events: auto;
+    min-height: 44px; min-width: 44px;
+    padding: 0 16px;
+    border: 0; border-radius: 6px;
+    background: var(--hud-bg);
+    color: var(--hud-fg);
+    font: 600 17px/1 var(--font-display);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  #reset:hover { background: rgba(10, 22, 15, 0.9); }
+  #reset:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .hint {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    margin: 0;
+    background: var(--accent); color: var(--accent-ink);
+    padding: 8px 16px; border-radius: 999px;
+    font-weight: 600; font-size: 17px; letter-spacing: 0.04em;
+    text-transform: uppercase; white-space: nowrap;
+    pointer-events: none;
+    transition: opacity 0.6s ease;
+  }
+  .hint.gone { opacity: 0; }
+  .error {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    padding: 0 16px; text-align: center; font-size: 18px; color: var(--hud-muted);
+  }
+  @media (prefers-reduced-motion: reduce) { .hint { transition: none; } }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c" aria-label="3D football pitch. Drag the ball to move it."></canvas></div>
+<header class="hud">
+  <div class="brand">Kick<span>about</span></div>
+  <button id="reset" type="button">Reset ball</button>
+</header>
+<p class="hint" id="hint">Drag the ball</p>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  if (!window.THREE) {
+    document.body.insertAdjacentHTML('beforeend', '<div class="error">The 3D engine did not load. Check your connection and reload the page.</div>');
+    return;
+  }
+
+  // ---- Real pitch dimensions (metres) ----
+  const HL = 52.5, HW = 34;          // half length / half width of a 105 x 68 m pitch
+  const GL = HL + 6, GW = HW + 4;    // grass run-off: 6 m behind the goals, 4 m beside the touchlines
+  const GOAL_HALF = 3.66, GOAL_H = 2.44, GOAL_DEPTH = 2.0;
+  const POST_R = 0.12;               // slightly thicker than real (0.06) so posts read on a phone
+  const BALL_R = 1.0;                // exaggerated (real is 0.11) so the ball can be seen and grabbed
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const canvas = document.getElementById('c');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#16261d');
+
+  const camera = new THREE.PerspectiveCamera(40, 1, 1, 1000);
+
+  // ---- Lights ----
+  scene.add(new THREE.HemisphereLight('#e4f0ff', '#2a4a2a', 0.75));
+  const sun = new THREE.DirectionalLight('#fff4e0', 0.85);
+  sun.position.set(-30, 70, 35);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 200 });
+  sun.shadow.bias = -0.0005;
+  scene.add(sun);
+
+  // ---- Pitch texture (stripes + markings drawn in metres) ----
+  function makePitchTexture() {
+    const S = 2048;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext('2d');
+    // Map world metres to canvas: x -> x, z -> y (non-uniform scale keeps world proportions exact)
+    g.setTransform(S / (2 * GW), 0, 0, S / (2 * GL), S / 2, S / 2);
+
+    // Mowing stripes: 18 across the pitch length, continuing into the run-off
+    const sw = (2 * HL) / 18;
+    for (let k = Math.floor(-GL / sw); k <= Math.ceil(GL / sw); k++) {
+      g.fillStyle = (k & 1) ? '#3f8a3a' : '#47993f';
+      g.fillRect(-GW, k * sw, 2 * GW, sw + 0.01);
+    }
+    // Grass grain
+    for (let i = 0; i < 24000; i++) {
+      const x = (Math.random() * 2 - 1) * GW, z = (Math.random() * 2 - 1) * GL;
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.035)';
+      g.fillRect(x, z, 0.25, 0.25);
+    }
+    // Slightly darker run-off outside the touchlines
+    g.fillStyle = 'rgba(0,20,0,0.12)';
+    g.beginPath();
+    g.rect(-GW, -GL, 2 * GW, 2 * GL);
+    g.rect(-HW, -HL, 2 * HW, 2 * HL);
+    g.fill('evenodd');
+
+    // Markings
+    g.strokeStyle = '#f4f7f0';
+    g.fillStyle = '#f4f7f0';
+    g.lineWidth = 0.2;
+    g.strokeRect(-HW, -HL, 2 * HW, 2 * HL);            // touchlines + goal lines
+    g.beginPath(); g.moveTo(-HW, 0); g.lineTo(HW, 0); g.stroke();   // halfway line
+    g.beginPath(); g.arc(0, 0, 9.15, 0, Math.PI * 2); g.stroke();   // centre circle
+    spot(0, 0);
+
+    const arcHalf = Math.acos(5.5 / 9.15);             // part of the 9.15 m arc outside the box
+    [1, -1].forEach(s => {
+      const gl = s * HL;
+      g.strokeRect(-20.16, Math.min(gl, gl - s * 16.5), 40.32, 16.5);   // penalty area
+      g.strokeRect(-9.16, Math.min(gl, gl - s * 5.5), 18.32, 5.5);      // goal area
+      const pz = gl - s * 11;
+      spot(0, pz);                                                      // penalty spot
+      const toward = s > 0 ? -Math.PI / 2 : Math.PI / 2;
+      g.beginPath(); g.arc(0, pz, 9.15, toward - arcHalf, toward + arcHalf); g.stroke();  // penalty arc
+    });
+    // Corner arcs (1 m), clipped to the field of play
+    g.save();
+    g.beginPath(); g.rect(-HW, -HL, 2 * HW, 2 * HL); g.clip();
+    [[-HW, -HL], [HW, -HL], [-HW, HL], [HW, HL]].forEach(([x, z]) => {
+      g.beginPath(); g.arc(x, z, 1, 0, Math.PI * 2); g.stroke();
+    });
+    g.restore();
+
+    function spot(x, z) { g.beginPath(); g.arc(x, z, 0.3, 0, Math.PI * 2); g.fill(); }
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return tex;
+  }
+
+  const pitch = new THREE.Mesh(
+    new THREE.PlaneGeometry(2 * GW, 2 * GL),
+    new THREE.MeshLambertMaterial({ map: makePitchTexture() })
+  );
+  pitch.rotation.x = -Math.PI / 2;
+  pitch.receiveShadow = true;
+  scene.add(pitch);
+
+  const surround = new THREE.Mesh(
+    new THREE.PlaneGeometry(900, 900),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#16261d').convertSRGBToLinear() })  // match the clear colour
+  );
+  surround.rotation.x = -Math.PI / 2;
+  surround.position.y = -0.03;
+  scene.add(surround);
+
+  // ---- Goals ----
+  function makeNetTexture() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const g = cv.getContext('2d');
+    g.strokeStyle = 'rgba(255,255,255,0.9)';
+    g.lineWidth = 4;
+    g.strokeRect(0, 0, 64, 64);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  }
+  const netMat = new THREE.MeshBasicMaterial({
+    map: makeNetTexture(), transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false
+  });
+  const frameMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35, metalness: 0.1 });
+  const stanchionMat = new THREE.MeshStandardMaterial({ color: '#9aa39c', roughness: 0.6 });
+
+  function netPlane(w, h, cell) {
+    const geo = new THREE.PlaneGeometry(w, h);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / cell, uv.getY(i) * h / cell);
+    return new THREE.Mesh(geo, netMat);
+  }
+  function bar(r, len, mat) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), mat);
+    m.castShadow = true;
+    return m;
+  }
+
+  function makeGoal(sign) {
+    // Built facing +z (net behind the line); rotated for the other end
+    const goal = new THREE.Group();
+    const px = GOAL_HALF + POST_R;
+    [-px, px].forEach(x => {
+      const post = bar(POST_R, GOAL_H + POST_R, frameMat);
+      post.position.set(x, (GOAL_H + POST_R) / 2, 0);
+      goal.add(post);
+      const back = bar(0.05, GOAL_H, stanchionMat);
+      back.position.set(x, GOAL_H / 2, GOAL_DEPTH);
+      goal.add(back);
+      const top = bar(0.05, GOAL_DEPTH, stanchionMat);
+      top.rotation.x = Math.PI / 2;
+      top.position.set(x, GOAL_H, GOAL_DEPTH / 2);
+      goal.add(top);
+    });
+    const crossbar = bar(POST_R, 2 * px + 2 * POST_R, frameMat);
+    crossbar.rotation.z = Math.PI / 2;
+    crossbar.position.set(0, GOAL_H + POST_R, 0);
+    goal.add(crossbar);
+    const backTop = bar(0.05, 2 * px, stanchionMat);
+    backTop.rotation.z = Math.PI / 2;
+    backTop.position.set(0, GOAL_H, GOAL_DEPTH);
+    goal.add(backTop);
+
+    const cell = 0.25;
+    const back = netPlane(2 * GOAL_HALF, GOAL_H, cell);
+    back.position.set(0, GOAL_H / 2, GOAL_DEPTH);
+    goal.add(back);
+    const roof = netPlane(2 * GOAL_HALF, GOAL_DEPTH, cell);
+    roof.rotation.x = -Math.PI / 2;
+    roof.position.set(0, GOAL_H, GOAL_DEPTH / 2);
+    goal.add(roof);
+    [-GOAL_HALF, GOAL_HALF].forEach(x => {
+      const side = netPlane(GOAL_DEPTH, GOAL_H, cell);
+      side.rotation.y = Math.PI / 2;
+      side.position.set(x, GOAL_H / 2, GOAL_DEPTH / 2);
+      goal.add(side);
+    });
+
+    goal.position.z = sign * HL;
+    if (sign < 0) goal.rotation.y = Math.PI;
+    return goal;
+  }
+  scene.add(makeGoal(1), makeGoal(-1));
+
+  // ---- Corner flags ----
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.5 });
+  const flagMat = new THREE.MeshStandardMaterial({ color: '#f5c518', roughness: 0.7, side: THREE.DoubleSide });
+  [[-HW, -HL], [HW, -HL], [-HW, HL], [HW, HL]].forEach(([x, z]) => {
+    const pole = bar(0.07, 1.8, poleMat);
+    pole.position.set(x, 0.9, z);
+    scene.add(pole);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), flagMat);
+    flag.position.set(x + (x > 0 ? -0.35 : 0.35), 1.55, z);
+    flag.castShadow = true;
+    scene.add(flag);
+  });
+
+  // ---- Ball: icosphere with black pentagon patches ----
+  function makeBall() {
+    const geo = new THREE.IcosahedronGeometry(BALL_R, 14);
+    const phi = (1 + Math.sqrt(5)) / 2;
+    const verts = [
+      [0, 1, phi], [0, -1, phi], [0, 1, -phi], [0, -1, -phi],
+      [1, phi, 0], [-1, phi, 0], [1, -phi, 0], [-1, -phi, 0],
+      [phi, 0, 1], [-phi, 0, 1], [phi, 0, -1], [-phi, 0, -1]
+    ].map(v => new THREE.Vector3(...v).normalize());
+    // Icosahedron face centres = directions of neighbouring vertex triples
+    const faces = [];
+    for (let a = 0; a < 12; a++) for (let b = a + 1; b < 12; b++) for (let c = b + 1; c < 12; c++) {
+      const close = (i, j) => verts[i].dot(verts[j]) > 0.4;
+      if (close(a, b) && close(b, c) && close(a, c)) {
+        faces.push(verts[a].clone().add(verts[b]).add(verts[c]).normalize());
+      }
+    }
+    // For each pentagon centre, the 5 tangent directions toward its edges
+    const pents = verts.map(v => ({
+      v,
+      dirs: faces.filter(f => f.dot(v) > 0.7).map(f => f.clone().addScaledVector(v, -f.dot(v)).normalize())
+    }));
+    const APOTHEM = Math.tan(16.5 * Math.PI / 180);
+
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const p = new THREE.Vector3(), q = new THREE.Vector3();
+    const white = new THREE.Color('#f7f7f2'), black = new THREE.Color('#151515');
+    for (let i = 0; i < pos.count; i += 3) {
+      p.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) p.x += pos.getX(i + k), p.y += pos.getY(i + k), p.z += pos.getZ(i + k);
+      p.normalize();
+      let dark = false;
+      for (const pe of pents) {
+        const d = p.dot(pe.v);
+        if (d < 0.8) continue;
+        q.copy(p).divideScalar(d).sub(pe.v);           // gnomonic projection onto the tangent plane
+        dark = pe.dirs.every(u => q.dot(u) < APOTHEM);
+        break;
+      }
+      const col = dark ? black : white;
+      for (let k = 0; k < 3; k++) col.toArray(colors, (i + k) * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }));
+    mesh.castShadow = true;
+    return mesh;
+  }
+  const ball = makeBall();
+  ball.position.set(0, BALL_R, 0);
+  scene.add(ball);
+
+  // Pulsing ring so the ball is easy to find on a small screen
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(BALL_R * 1.5, BALL_R * 1.9, 48),
+    new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.85, depthWrite: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.03;
+  scene.add(ring);
+
+  // ---- Camera framing: fit the whole grass area on any screen ----
+  const fitPoints = [];
+  [-1, 1].forEach(sx => [-1, 1].forEach(sz => {
+    fitPoints.push(new THREE.Vector3(sx * GW, 0, sz * GL));
+    fitPoints.push(new THREE.Vector3(sx * (GOAL_HALF + POST_R), GOAL_H + 2 * POST_R, sz * (HL + GOAL_DEPTH)));
+  }));
+  const tmp = new THREE.Vector3();
+
+  function fitCamera() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    camera.aspect = w / h;
+    const portrait = camera.aspect < 1;
+    camera.fov = portrait ? 40 : 35;
+    camera.updateProjectionMatrix();
+
+    const az = portrait ? 0 : Math.PI / 2;              // long axis runs up the screen in portrait
+    const el = (portrait ? 70 : 52) * Math.PI / 180;
+    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    const fwd = new THREE.Vector3(-Math.sin(az), 0, -Math.cos(az));
+    const target = new THREE.Vector3();
+    const LIM_X = 0.94, Y_TOP = 0.8, Y_BOT = -0.88;     // leave room for the HUD and hint
+    const yMid = (Y_TOP + Y_BOT) / 2, yHalf = (Y_TOP - Y_BOT) / 2;
+
+    function place(dist) {
+      camera.position.copy(target).addScaledVector(dir, dist);
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+      let maxX = 0, minY = Infinity, maxY = -Infinity;
+      for (const pt of fitPoints) {
+        tmp.copy(pt).project(camera);
+        maxX = Math.max(maxX, Math.abs(tmp.x));
+        minY = Math.min(minY, tmp.y); maxY = Math.max(maxY, tmp.y);
+      }
+      return { maxX, minY, maxY };
+    }
+
+    let dist = 150;
+    for (let iter = 0; iter < 6; iter++) {
+      let lo = 20, hi = 800;
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        const r = place(mid);
+        const fits = r.maxX <= LIM_X && Math.max(r.maxY - yMid, yMid - r.minY) <= yHalf;
+        if (fits) hi = mid; else lo = mid;
+      }
+      dist = hi;
+      const r = place(dist);
+      const off = (r.maxY + r.minY) / 2 - yMid;          // re-centre vertically
+      if (Math.abs(off) < 0.005) break;
+      target.addScaledVector(fwd, off * 40);
+    }
+    place(dist);
+  }
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    fitCamera();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---- Dragging ----
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const ballPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BALL_R);
+  const hit = new THREE.Vector3();
+  const grabOffset = new THREE.Vector3();
+  const velocity = new THREE.Vector3();
+  const LIMIT_X = GW - BALL_R, LIMIT_Z = GL - BALL_R;
+  let dragging = false, pointerId = null, samples = [];
+  const hint = document.getElementById('hint');
+
+  function pointerToPlane(e) {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    return raycaster.ray.intersectPlane(ballPlane, hit);
+  }
+
+  function ballScreen() {
+    const r = canvas.getBoundingClientRect();
+    tmp.copy(ball.position).project(camera);
+    const cx = (tmp.x + 1) / 2 * r.width + r.left, cy = (1 - tmp.y) / 2 * r.height + r.top;
+    // screen-space radius: project a point one radius to the camera's right
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    tmp.copy(ball.position).addScaledVector(right, BALL_R).project(camera);
+    const ex = (tmp.x + 1) / 2 * r.width + r.left;
+    return { x: cx, y: cy, r: Math.abs(ex - cx) };
+  }
+
+  function moveBallTo(x, z) {
+    const nx = THREE.MathUtils.clamp(x, -LIMIT_X, LIMIT_X);
+    const nz = THREE.MathUtils.clamp(z, -LIMIT_Z, LIMIT_Z);
+    roll(nx - ball.position.x, nz - ball.position.z);
+    ball.position.x = nx; ball.position.z = nz;
+  }
+
+  const rollAxis = new THREE.Vector3(), rollQ = new THREE.Quaternion();
+  function roll(dx, dz) {
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-6) return;
+    rollAxis.set(dz / d, 0, -dx / d);                   // up x direction of travel
+    rollQ.setFromAxisAngle(rollAxis, d / BALL_R);
+    ball.quaternion.premultiply(rollQ);
+  }
+
+  canvas.addEventListener('pointerdown', e => {
+    if (dragging) return;
+    const s = ballScreen();
+    const grabR = Math.max(44, s.r + 28);
+    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > grabR) return;
+    if (!pointerToPlane(e)) return;
+    e.preventDefault();
+    dragging = true; pointerId = e.pointerId;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('dragging');
+    grabOffset.set(ball.position.x - hit.x, 0, ball.position.z - hit.z);
+    velocity.set(0, 0, 0);
+    samples = [{ t: performance.now(), x: ball.position.x, z: ball.position.z }];
+    hint.classList.add('gone');
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    if (!dragging || e.pointerId !== pointerId) return;
+    if (!pointerToPlane(e)) return;
+    moveBallTo(hit.x + grabOffset.x, hit.z + grabOffset.z);
+    const now = performance.now();
+    samples.push({ t: now, x: ball.position.x, z: ball.position.z });
+    while (samples.length > 2 && now - samples[0].t > 100) samples.shift();
+  });
+
+  function release(e) {
+    if (!dragging || e.pointerId !== pointerId) return;
+    dragging = false; pointerId = null;
+    canvas.classList.remove('dragging');
+    const now = performance.now();
+    const first = samples[0], last = samples[samples.length - 1];
+    const span = (last.t - first.t) / 1000;
+    // Only fling if the pointer was still moving just before release
+    if (samples.length > 1 && span > 0.016 && now - last.t < 60) {
+      velocity.set((last.x - first.x) / span, 0, (last.z - first.z) / span);
+      const sp = velocity.length();
+      if (sp > 35) velocity.multiplyScalar(35 / sp);
+    }
+  }
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  document.getElementById('reset').addEventListener('click', () => {
+    velocity.set(0, 0, 0);
+    ball.position.set(0, BALL_R, 0);
+    ball.quaternion.identity();
+  });
+
+  // ---- Loop ----
+  const clock = new THREE.Clock();
+  function tick() {
+    const dt = Math.min(clock.getDelta(), 0.05);
+    if (!dragging && velocity.lengthSq() > 0) {
+      let nx = ball.position.x + velocity.x * dt;
+      let nz = ball.position.z + velocity.z * dt;
+      if (Math.abs(nx) > LIMIT_X) { nx = Math.sign(nx) * LIMIT_X; velocity.x *= -0.55; }
+      if (Math.abs(nz) > LIMIT_Z) { nz = Math.sign(nz) * LIMIT_Z; velocity.z *= -0.55; }
+      moveBallTo(nx, nz);
+      velocity.multiplyScalar(Math.exp(-0.9 * dt));
+      if (velocity.length() < 0.2) velocity.set(0, 0, 0);
+    }
+    ring.position.x = ball.position.x;
+    ring.position.z = ball.position.z;
+    const t = clock.elapsedTime;
+    const pulse = dragging || reduceMotion ? 1 : 1 + 0.12 * Math.sin(t * 4);
+    ring.scale.set(pulse, pulse, 1);
+    ring.material.opacity = dragging ? 1 : 0.8;
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  }
+  tick();
+})();
+</script>
+</body>
+</html>
