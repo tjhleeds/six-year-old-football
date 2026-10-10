@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;800&display=swap">
 <style>
-  /* Layout: full-bleed 3D stage with a thin floating HUD (title + reset) and a bottom hint. Single deliberate floodlit-night look. */
+  /* Layout: full-bleed 3D stage with a thin floating HUD (score + new game), a bottom turn bar and full-screen prompts between turns. Single deliberate floodlit-night look. */
   :root {
     --surround: #16261d;
     --hud-bg: rgba(10, 22, 15, 0.72);
@@ -46,9 +46,7 @@
     text-transform: uppercase;
     line-height: 1.2;
   }
-  .brand span { color: var(--accent); }
-  #reset {
-    pointer-events: auto;
+  button {
     min-height: 44px; min-width: 44px;
     padding: 0 16px;
     border: 0; border-radius: 6px;
@@ -59,34 +57,41 @@
     text-transform: uppercase;
     cursor: pointer;
   }
-  #reset:hover { background: rgba(10, 22, 15, 0.9); }
-  #reset:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .hint {
-    position: fixed; left: 50%; transform: translateX(-50%);
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #newgame { pointer-events: auto; }
+  #newgame:hover { background: rgba(10, 22, 15, 0.9); }
+  .bar {
+    position: fixed; left: 16px; right: 16px;
     bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-    margin: 0;
-    background: var(--accent); color: var(--accent-ink);
-    padding: 8px 16px; border-radius: 999px;
-    font-weight: 600; font-size: 17px; letter-spacing: 0.04em;
-    text-transform: uppercase; white-space: nowrap;
-    pointer-events: none;
-    transition: opacity 0.6s ease;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 6px 6px 6px 16px; border-radius: 10px;
+    color: #fff; font-weight: 600; font-size: 18px; letter-spacing: 0.04em; text-transform: uppercase;
   }
-  .hint.gone { opacity: 0; }
+  .bar button { background: #fff; color: #111; }
+  .bar[hidden], .overlay[hidden] { display: none; }
+  .hud { z-index: 2; }  /* keep score and New game usable over the prompts */
+  .overlay {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    padding: 16px; background: rgba(10, 22, 15, 0.9); text-align: center;
+  }
+  .overlay h1 { margin: 0 0 8px; font-weight: 800; font-size: 40px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .overlay p { margin: 0 0 24px; font-size: 20px; color: var(--hud-muted); }
+  .choices { display: flex; flex-direction: column; gap: 12px; width: min(320px, 100%); margin: 0 auto; }
+  .choices button { min-height: 56px; font-size: 22px; background: var(--accent); color: var(--accent-ink); }
   .error {
     position: fixed; inset: 0; display: grid; place-items: center;
     padding: 0 16px; text-align: center; font-size: 18px; color: var(--hud-muted);
   }
-  @media (prefers-reduced-motion: reduce) { .hint { transition: none; } }
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="c" aria-label="3D football pitch. Drag the ball to move it."></canvas></div>
+<div id="stage"><canvas id="c" aria-label="3D football pitch. Drag from one of your players to plan where they run."></canvas></div>
 <header class="hud">
-  <div class="brand">Kick<span>about</span></div>
-  <button id="reset" type="button">Reset ball</button>
+  <div class="brand" id="score" aria-live="polite"></div>
+  <button id="newgame" type="button">New game</button>
 </header>
-<p class="hint" id="hint">Drag the ball</p>
+<div class="bar" id="bar" hidden><span id="barText"></span><button id="done" type="button">Done</button></div>
+<div class="overlay" id="overlay" hidden><div><h1 id="ovTitle"></h1><p id="ovText"></p><div class="choices" id="ovButtons"></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -98,7 +103,7 @@
 
   // ---- Real pitch dimensions (metres) ----
   const HL = 52.5, HW = 34;          // half length / half width of a 105 x 68 m pitch
-  const GL = HL + 6, GW = HW + 4;    // grass run-off: 6 m behind the goals, 4 m beside the touchlines
+  const GL = HL + 10, GW = HW + 8;   // grass run-off: 10 m behind the goals, 8 m beside the touchlines
   const GOAL_HALF = 3.66, GOAL_H = 2.44, GOAL_DEPTH = 2.0;
   const POST_R = 0.12;               // slightly thicker than real (0.06) so posts read on a phone
   const BALL_R = 1.0;                // exaggerated (real is 0.11) so the ball can be seen and grabbed
@@ -376,7 +381,7 @@
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
     const fwd = new THREE.Vector3(-Math.sin(az), 0, -Math.cos(az));
     const target = new THREE.Vector3();
-    const LIM_X = 0.94, Y_TOP = 0.8, Y_BOT = -0.88;     // leave room for the HUD and hint
+    const LIM_X = 0.94, Y_TOP = 0.8, Y_BOT = -0.8;      // leave room for the HUD and turn bar
     const yMid = (Y_TOP + Y_BOT) / 2, yHalf = (Y_TOP - Y_BOT) / 2;
 
     function place(dist) {
@@ -419,40 +424,227 @@
   window.addEventListener('resize', resize);
   resize();
 
-  // ---- Dragging ----
+  // ---- Teams and players ----
+  const PLAYER_R = 1.6, PLAYER_H = 1.2;
+  const MAX_RUN = 25;                // longest planned run (m)
+  const DRAG = 1.2;                  // speed decay per second; launch speed = run length * DRAG, so a free run stops at the arrow tip
+  const STOP = 0.3, STEP = 1 / 120, MAX_PLAY = 6;
+  const TEAMS = {
+    red: { name: 'Red', color: '#d32f2f' },     // own half +z, scores in the -z goal
+    blue: { name: 'Blue', color: '#1e5bc6' },   // own half -z, scores in the +z goal
+  };
+  const KICKOFF = [[0, HL - 4], [-12, 14], [12, 14]];   // Red's spots; Blue mirrors them. First is the keeper.
+
+  const ballBody = { mesh: ball, r: BALL_R, m: 1, v: { x: 0, z: 0 } };
+  const players = [];
+  ['red', 'blue'].forEach(team => KICKOFF.forEach(() => {
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(PLAYER_R, PLAYER_R, PLAYER_H, 32),
+      new THREE.MeshStandardMaterial({ color: TEAMS[team].color, roughness: 0.5 })
+    );
+    mesh.castShadow = true;
+    scene.add(mesh);
+    players.push({ mesh, team, r: PLAYER_R, m: 3, v: { x: 0, z: 0 }, plan: null, arrow: null });
+  }));
+  const bodies = [...players, ballBody];
+
+  function kickOff() {
+    players.forEach((p, i) => {
+      const [x, z] = KICKOFF[i % KICKOFF.length];
+      const s = p.team === 'red' ? 1 : -1;
+      p.mesh.position.set(s * x, PLAYER_H / 2, s * z);
+    });
+    ball.position.set(0, BALL_R, 0);
+    bodies.forEach(b => { b.v.x = b.v.z = 0; });
+  }
+
+  // ---- Planning arrows (flat on the grass, pointing along local +z) ----
+  const HEAD_R = 1.8;                // triangle circumradius: tip at +HEAD_R, base at -HEAD_R/2
+  function showArrow(p) {
+    if (!p.arrow) {
+      const mat = new THREE.MeshBasicMaterial({ color: TEAMS[p.team].color, transparent: true, opacity: 0.9, depthWrite: false });
+      const shaft = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), mat);
+      const head = new THREE.Mesh(new THREE.CircleGeometry(HEAD_R, 3).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2), mat);
+      const g = new THREE.Group();
+      g.add(shaft, head);
+      scene.add(g);
+      p.arrow = { g, shaft, head };
+    }
+    const a = p.arrow;
+    a.g.visible = !!p.plan;
+    if (!p.plan) return;
+    const len = Math.hypot(p.plan.x, p.plan.z);
+    a.g.position.set(p.mesh.position.x, 0.05, p.mesh.position.z);
+    a.g.rotation.y = Math.atan2(p.plan.x, p.plan.z);
+    a.shaft.scale.z = Math.max(0.01, len - 1.5 * HEAD_R);
+    a.head.position.z = len - HEAD_R;
+  }
+  function hideArrows() { players.forEach(p => { if (p.arrow) p.arrow.g.visible = false; }); }
+
+  function setPlan(p, dx, dz) {
+    const len = Math.hypot(dx, dz);
+    if (len > MAX_RUN) { dx *= MAX_RUN / len; dz *= MAX_RUN / len; }
+    p.plan = len < 1 ? null : { x: dx, z: dz };
+  }
+
+  // Computer (always Blue): nearest player runs through the ball; the keeper lines up with it.
+  function computerPlan() {
+    const mine = players.filter(p => p.team === 'blue');
+    const bx = ball.position.x, bz = ball.position.z;
+    const d = p => Math.hypot(bx - p.mesh.position.x, bz - p.mesh.position.z);
+    const near = mine.reduce((a, b) => (d(b) < d(a) ? b : a));
+    const k = 4 / Math.max(d(near), 0.01);       // aim 4 m beyond the ball so it arrives at speed
+    setPlan(near, (bx - near.mesh.position.x) * (1 + k), (bz - near.mesh.position.z) * (1 + k));
+    const keeper = mine[0];
+    if (keeper !== near) {
+      setPlan(keeper, THREE.MathUtils.clamp(bx, -GOAL_HALF, GOAL_HALF) - keeper.mesh.position.x, -HL + 4 - keeper.mesh.position.z);
+    }
+  }
+
+  // ---- Physics: discs that slide, slow down, bounce off the grass edge and knock each other ----
+  function step(dt) {
+    for (const b of bodies) {
+      if (!b.v.x && !b.v.z) continue;
+      const pos = b.mesh.position, isBall = b === ballBody;
+      const wasIn = Math.abs(pos.z) <= HL;
+      let nx = pos.x + b.v.x * dt, nz = pos.z + b.v.z * dt;
+      // The ball stops a player's width short of the grass edge, so it can't get stuck where nobody can reach behind it
+      const gap = b.r + (isBall ? 2 * PLAYER_R + 0.6 : 0);
+      const limX = GW - gap, limZ = GL - gap;
+      if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; b.v.x *= -0.55; }
+      if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; b.v.z *= -0.55; }
+      if (b === ballBody) roll(nx - pos.x, nz - pos.z);
+      pos.x = nx; pos.z = nz;
+      const f = Math.exp(-DRAG * dt);
+      b.v.x *= f; b.v.z *= f;
+      if (Math.hypot(b.v.x, b.v.z) < STOP) b.v.x = b.v.z = 0;
+      if (b === ballBody && wasIn && Math.abs(nz) > HL && Math.abs(nx) < GOAL_HALF) return goal(nz < 0 ? 'red' : 'blue');
+    }
+    for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i], b = bodies[j], pa = a.mesh.position, pb = b.mesh.position;
+      const dx = pb.x - pa.x, dz = pb.z - pa.z, dist = Math.hypot(dx, dz), min = a.r + b.r;
+      if (dist >= min || dist === 0) continue;
+      const nx = dx / dist, nz = dz / dist, ia = 1 / a.m, ib = 1 / b.m;
+      const push = (min - dist) / (ia + ib);              // separate in proportion to lightness
+      pa.x -= nx * push * ia; pa.z -= nz * push * ia;
+      pb.x += nx * push * ib; pb.z += nz * push * ib;
+      const closing = (a.v.x - b.v.x) * nx + (a.v.z - b.v.z) * nz;
+      if (closing <= 0) continue;
+      const J = 1.8 * closing / (ia + ib);                // restitution 0.8
+      a.v.x -= J * ia * nx; a.v.z -= J * ia * nz;
+      b.v.x += J * ib * nx; b.v.z += J * ib * nz;
+    }
+  }
+
+  // ---- Turn flow ----
+  // setup -> plan Red -> (cover screen -> plan Blue | computer plans) -> play -> next turn
+  let phase = 'overlay', turn = 'red', vsComputer = false, playTime = 0;
+  const score = { red: 0, blue: 0 };
+  const scoreEl = document.getElementById('score');
+  const turnBar = document.getElementById('bar'), barText = document.getElementById('barText');
+  const ov = document.getElementById('overlay');
+
+  function showScore() { scoreEl.textContent = `Red ${score.red} – ${score.blue} Blue`; }
+
+  function overlay(title, text, buttons) {
+    phase = 'overlay';
+    turnBar.hidden = true;
+    document.getElementById('ovTitle').textContent = title;
+    document.getElementById('ovText').textContent = text;
+    document.getElementById('ovButtons').replaceChildren(...buttons.map(([label, fn]) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.addEventListener('click', () => { ov.hidden = true; fn(); });
+      return btn;
+    }));
+    ov.hidden = false;
+    document.querySelector('#ovButtons button').focus();
+  }
+
+  function newGame() {
+    score.red = score.blue = 0;
+    showScore();
+    kickOff();
+    players.forEach(p => { p.plan = null; });
+    hideArrows();
+    overlay('Kickabout', 'Who is playing Blue?', [
+      ['A friend', () => { vsComputer = false; planTurn('red'); }],
+      ['The computer', () => { vsComputer = true; planTurn('red'); }],
+    ]);
+  }
+
+  function planTurn(team) {
+    const start = () => {
+      phase = 'plan';
+      turn = team;
+      turnBar.style.background = TEAMS[team].color;
+      barText.textContent = `${TEAMS[team].name}: drag your players`;
+      turnBar.hidden = false;
+    };
+    if (vsComputer) return start();
+    const other = TEAMS[team === 'red' ? 'blue' : 'red'].name;
+    overlay(`${TEAMS[team].name}'s turn`, `${other}, no peeking!`, [[`I'm ${TEAMS[team].name}`, start]]);
+  }
+
+  document.getElementById('done').addEventListener('click', () => {
+    if (phase !== 'plan') return;
+    hideArrows();
+    if (turn === 'red' && !vsComputer) return planTurn('blue');
+    if (turn === 'red') computerPlan();
+    play();
+  });
+
+  function play() {
+    phase = 'play';
+    playTime = 0;
+    turnBar.hidden = true;
+    for (const p of players) {
+      showArrow(p);                                       // reveal both teams' moves while they happen
+      if (p.plan) { p.v.x = p.plan.x * DRAG; p.v.z = p.plan.z * DRAG; }
+    }
+  }
+
+  function endPlay() {
+    bodies.forEach(b => { b.v.x = b.v.z = 0; });
+    players.forEach(p => { p.plan = null; });
+    hideArrows();
+    planTurn('red');
+  }
+
+  function goal(team) {
+    score[team]++;
+    showScore();
+    players.forEach(p => { p.plan = null; });
+    hideArrows();
+    overlay('Goal!', `${TEAMS[team].name} scores`, [['Kick off', () => { kickOff(); planTurn('red'); }]]);
+  }
+
+  document.getElementById('newgame').addEventListener('click', newGame);
+
+  // ---- Planning input: drag from one of your players to where they should run ----
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  const ballPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BALL_R);
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
-  const grabOffset = new THREE.Vector3();
-  const velocity = new THREE.Vector3();
-  const LIMIT_X = GW - BALL_R, LIMIT_Z = GL - BALL_R;
-  let dragging = false, pointerId = null, samples = [];
-  const hint = document.getElementById('hint');
+  let dragging = null, pointerId = null;
 
-  function pointerToPlane(e) {
+  function pointerToGround(e) {
     const r = canvas.getBoundingClientRect();
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    return raycaster.ray.intersectPlane(ballPlane, hit);
+    return raycaster.ray.intersectPlane(ground, hit);
   }
 
-  function ballScreen() {
+  function screenOf(pos, radius) {
     const r = canvas.getBoundingClientRect();
-    tmp.copy(ball.position).project(camera);
+    tmp.copy(pos).project(camera);
     const cx = (tmp.x + 1) / 2 * r.width + r.left, cy = (1 - tmp.y) / 2 * r.height + r.top;
     // screen-space radius: project a point one radius to the camera's right
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-    tmp.copy(ball.position).addScaledVector(right, BALL_R).project(camera);
+    tmp.copy(pos).addScaledVector(right, radius).project(camera);
     const ex = (tmp.x + 1) / 2 * r.width + r.left;
     return { x: cx, y: cy, r: Math.abs(ex - cx) };
-  }
-
-  function moveBallTo(x, z) {
-    const nx = THREE.MathUtils.clamp(x, -LIMIT_X, LIMIT_X);
-    const nz = THREE.MathUtils.clamp(z, -LIMIT_Z, LIMIT_Z);
-    roll(nx - ball.position.x, nz - ball.position.z);
-    ball.position.x = nx; ball.position.z = nz;
   }
 
   const rollAxis = new THREE.Vector3(), rollQ = new THREE.Quaternion();
@@ -465,76 +657,54 @@
   }
 
   canvas.addEventListener('pointerdown', e => {
-    if (dragging) return;
-    const s = ballScreen();
-    const grabR = Math.max(44, s.r + 28);
-    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > grabR) return;
-    if (!pointerToPlane(e)) return;
+    if (phase !== 'plan' || dragging) return;
+    let best = null, bestD = Infinity;
+    for (const p of players) {
+      if (p.team !== turn) continue;
+      const s = screenOf(p.mesh.position, p.r);
+      const d = Math.hypot(e.clientX - s.x, e.clientY - s.y);
+      if (d <= Math.max(44, s.r + 28) && d < bestD) { best = p; bestD = d; }
+    }
+    if (!best) return;
     e.preventDefault();
-    dragging = true; pointerId = e.pointerId;
+    dragging = best; pointerId = e.pointerId;
     canvas.setPointerCapture(e.pointerId);
     canvas.classList.add('dragging');
-    grabOffset.set(ball.position.x - hit.x, 0, ball.position.z - hit.z);
-    velocity.set(0, 0, 0);
-    samples = [{ t: performance.now(), x: ball.position.x, z: ball.position.z }];
-    hint.classList.add('gone');
   });
 
   canvas.addEventListener('pointermove', e => {
-    if (!dragging || e.pointerId !== pointerId) return;
-    if (!pointerToPlane(e)) return;
-    moveBallTo(hit.x + grabOffset.x, hit.z + grabOffset.z);
-    const now = performance.now();
-    samples.push({ t: now, x: ball.position.x, z: ball.position.z });
-    while (samples.length > 2 && now - samples[0].t > 100) samples.shift();
+    if (!dragging || e.pointerId !== pointerId || !pointerToGround(e)) return;
+    setPlan(dragging, hit.x - dragging.mesh.position.x, hit.z - dragging.mesh.position.z);
+    showArrow(dragging);
   });
 
   function release(e) {
     if (!dragging || e.pointerId !== pointerId) return;
-    dragging = false; pointerId = null;
+    dragging = null; pointerId = null;
     canvas.classList.remove('dragging');
-    const now = performance.now();
-    const first = samples[0], last = samples[samples.length - 1];
-    const span = (last.t - first.t) / 1000;
-    // Only fling if the pointer was still moving just before release
-    if (samples.length > 1 && span > 0.016 && now - last.t < 60) {
-      velocity.set((last.x - first.x) / span, 0, (last.z - first.z) / span);
-      const sp = velocity.length();
-      if (sp > 35) velocity.multiplyScalar(35 / sp);
-    }
   }
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
-  document.getElementById('reset').addEventListener('click', () => {
-    velocity.set(0, 0, 0);
-    ball.position.set(0, BALL_R, 0);
-    ball.quaternion.identity();
-  });
-
   // ---- Loop ----
   const clock = new THREE.Clock();
   function tick() {
     const dt = Math.min(clock.getDelta(), 0.05);
-    if (!dragging && velocity.lengthSq() > 0) {
-      let nx = ball.position.x + velocity.x * dt;
-      let nz = ball.position.z + velocity.z * dt;
-      if (Math.abs(nx) > LIMIT_X) { nx = Math.sign(nx) * LIMIT_X; velocity.x *= -0.55; }
-      if (Math.abs(nz) > LIMIT_Z) { nz = Math.sign(nz) * LIMIT_Z; velocity.z *= -0.55; }
-      moveBallTo(nx, nz);
-      velocity.multiplyScalar(Math.exp(-0.9 * dt));
-      if (velocity.length() < 0.2) velocity.set(0, 0, 0);
+    if (phase === 'play') {
+      playTime += dt;
+      const n = Math.ceil(dt / STEP);
+      for (let i = 0; i < n && phase === 'play'; i++) step(dt / n);
+      if (phase === 'play' && (playTime > MAX_PLAY || bodies.every(b => !b.v.x && !b.v.z))) endPlay();
     }
     ring.position.x = ball.position.x;
     ring.position.z = ball.position.z;
-    const t = clock.elapsedTime;
-    const pulse = dragging || reduceMotion ? 1 : 1 + 0.12 * Math.sin(t * 4);
+    const pulse = reduceMotion ? 1 : 1 + 0.12 * Math.sin(clock.elapsedTime * 4);
     ring.scale.set(pulse, pulse, 1);
-    ring.material.opacity = dragging ? 1 : 0.8;
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
   }
+  newGame();
   tick();
 })();
 </script>
