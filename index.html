@@ -426,9 +426,9 @@
 
   // ---- Teams and players ----
   const PLAYER_R = 1.6, PLAYER_H = 1.2;
-  const MAX_RUN = 25;                // longest planned run (m)
-  const DRAG = 1.2;                  // speed decay per second; launch speed = run length * DRAG, so a free run stops at the arrow tip
-  const STOP = 0.3, STEP = 1 / 120, MAX_PLAY = 6;
+  const MAX_RUN = 70;                // longest planned run (m): two-thirds of the pitch
+  const DRAG = 3;                    // speed decay per second; launch speed = run length * DRAG, so a free run stops at the arrow tip
+  const STOP = 0.3, STEP = 1 / 240, MAX_PLAY = 4;   // small step so fast discs cannot pass through each other
   const TEAMS = {
     red: { name: 'Red', color: '#d32f2f' },     // own half +z, scores in the -z goal
     blue: { name: 'Blue', color: '#1e5bc6' },   // own half -z, scores in the +z goal
