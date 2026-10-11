@@ -78,6 +78,12 @@
   .overlay p { margin: 0 0 24px; font-size: 20px; color: var(--hud-muted); }
   .choices { display: flex; flex-direction: column; gap: 12px; width: min(320px, 100%); margin: 0 auto; }
   .choices button { min-height: 56px; font-size: 22px; background: var(--accent); color: var(--accent-ink); }
+  .aim {
+    position: fixed; width: 88px; height: 88px; transform: translate(-50%, -50%);
+    border: 3px solid; border-radius: 50%; background: var(--hud-bg); pointer-events: none;
+  }
+  .aim[hidden] { display: none; }
+  .aim svg { display: block; width: 100%; height: 100%; }
   .error {
     position: fixed; inset: 0; display: grid; place-items: center;
     padding: 0 16px; text-align: center; font-size: 18px; color: var(--hud-muted);
@@ -91,6 +97,7 @@
   <button id="newgame" type="button">New game</button>
 </header>
 <div class="bar" id="bar" hidden><span id="barText"></span><button id="done" type="button">Done</button></div>
+<div class="aim" id="aim" hidden><svg viewBox="-50 -50 100 100" aria-hidden="true"><path d="M-30 0V18H30V0" fill="rgba(255,255,255,0.25)" stroke="#fff" stroke-width="4"/><path d="M0-6V-40M-10-30L0-42L10-30" fill="none" stroke="#ffd23f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 <div class="overlay" id="overlay" hidden><div><h1 id="ovTitle"></h1><p id="ovText"></p><div class="choices" id="ovButtons"></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -522,7 +529,12 @@
   }
 
   function shoot(p) {
-    const m = toWorld(goals.find(g => g.owner !== p.team), 0, MOUTH);   // centre of the opponents' goal line, wherever it is now
+    // Aim at a random spot on the opponents' goal line (wherever it is now), far enough inside the posts to go in.
+    // From an angle the mouth looks narrower, so the spread shrinks with it.
+    const g = goals.find(g => g.owner !== p.team), l = toLocal(g, ball.position.x, ball.position.z);
+    const cos = Math.abs(MOUTH - l.z) / (Math.hypot(l.x, MOUTH - l.z) || 1);
+    const spread = Math.max(0, PX - (POST_R + BALL_R + 0.3) / Math.max(cos, 0.01));
+    const m = toWorld(g, (Math.random() * 2 - 1) * spread, MOUTH);
     const dx = m.x - ball.position.x, dz = m.z - ball.position.z, d = Math.hypot(dx, dz) || 1;
     if (!kicked) ballV.x = ballV.z = 0;
     kicked = true;                                      // both kicking at the same instant: the kicks add up (head-on, they cancel)
@@ -737,32 +749,50 @@
     ball.quaternion.premultiply(rollQ);
   }
 
+  // While a finger is on a goal, a badge away from the finger shows which way the planned goal will face
+  const aim = document.getElementById('aim'), aimSvg = aim.firstElementChild;
+  function showAim() {
+    const a = gesture.p.act, fwd = { x: -Math.sin(a.rot), z: -Math.cos(a.rot) };   // the mouth faces goal-local -z
+    const c = screenOf(new THREE.Vector3(a.x, 0, a.z), 0), f = screenOf(new THREE.Vector3(a.x + fwd.x * 10, 0, a.z + fwd.z * 10), 0);
+    aimSvg.style.transform = `rotate(${Math.atan2(f.x - c.x, c.y - f.y)}rad)`;
+    const up = gesture.cy - 120 > 70;                   // above the finger, or below it near the top of the screen
+    aim.style.left = clamp(gesture.cx, 56, innerWidth - 56) + 'px';
+    aim.style.top = gesture.cy + (up ? -120 : 120) + 'px';
+    aim.style.borderColor = TEAMS[gesture.p.team].color;
+    aim.hidden = false;
+  }
+
   canvas.addEventListener('pointerdown', e => {
     if (phase !== 'plan' || gesture || !pointerToGround(e)) return;
     e.preventDefault();
     const p = players.find(p => p.team === turn);
-    const s = screenOf(ball.position, BALL_R);
-    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) <= Math.max(44, s.r + 28)) {
+    const near = (pos, r, minPx, padPx) => {
+      const s = screenOf(pos, r), d = Math.hypot(e.clientX - s.x, e.clientY - s.y);
+      return d <= Math.max(minPx, s.r + padPx) ? d : Infinity;
+    };
+    const onBall = near(ball.position, BALL_R, 44, 28) < Infinity;
+    // Goals are tiny on a phone, so grab the nearest one within a generous finger-sized circle
+    const g = goals.map(g => ({ g, d: near(g.mesh.position, PX, 72, 40) })).filter(c => c.d < Infinity).sort((a, b) => a.d - b.d).map(c => c.g)[0];
+    if (onBall && !g) {
       p.act = { type: 'shoot' };
       return showPlan(p);
     }
-    const g = goals.find(g => {
-      const l = toLocal(g, hit.x, hit.z);
-      return Math.abs(l.x) < PX + 3 && Math.abs(l.z) < -MOUTH + 3;
-    });
-    gesture = { p, goal: g, id: e.pointerId, sx: e.clientX, sy: e.clientY, t0: performance.now(), tap: { x: hit.x, z: hit.z }, dragged: false, held: false };
+    gesture = { p, goal: g, ball: onBall, id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, t0: performance.now(), tap: { x: hit.x, z: hit.z }, dragged: false, held: false };
     canvas.setPointerCapture(e.pointerId);
     canvas.classList.add('dragging');
     if (!g) return planMove(p, hit.x, hit.z);
     gesture.ox = g.mesh.position.x - hit.x; gesture.oz = g.mesh.position.z - hit.z;   // keep the goal under the finger
     p.act = { type: 'goal', goal: g, x: g.mesh.position.x, z: g.mesh.position.z, rot: g.mesh.rotation.y };
     showPlan(p);
+    showAim();
   });
 
   canvas.addEventListener('pointermove', e => {
     if (!gesture || e.pointerId !== gesture.id || !pointerToGround(e)) return;
     const { p, goal: g } = gesture;
+    gesture.cx = e.clientX; gesture.cy = e.clientY;
     if (!g) return planMove(p, hit.x, hit.z);
+    showAim();
     if (!gesture.dragged && Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy) < DRAG_PX) return;
     gesture.dragged = true;
     p.act.x = clamp(hit.x + gesture.ox, -GW + 4, GW - 4);   // keeps the whole goal on the grass at any angle
@@ -772,9 +802,13 @@
 
   function release(e) {
     if (!gesture || e.pointerId !== gesture.id) return;
-    // A quick tap on or near a goal just runs there
-    if (gesture.goal && !gesture.dragged && !gesture.held) planMove(gesture.p, gesture.tap.x, gesture.tap.z);
+    // A quick tap near a goal shoots if it was on the ball, otherwise just runs there
+    if (gesture.goal && !gesture.dragged && !gesture.held) {
+      if (gesture.ball) { gesture.p.act = { type: 'shoot' }; showPlan(gesture.p); }
+      else planMove(gesture.p, gesture.tap.x, gesture.tap.z);
+    }
     gesture = null;
+    aim.hidden = true;
     canvas.classList.remove('dragging');
   }
   canvas.addEventListener('pointerup', release);
@@ -789,6 +823,7 @@
       gesture.held = true;
       gesture.p.act.rot -= TURN * dt;                   // clockwise seen from above, at the speed the player will turn it
       showPlan(gesture.p);
+      showAim();
     }
     if (phase === 'play') {
       playTime += dt;
