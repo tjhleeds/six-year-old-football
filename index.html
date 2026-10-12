@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Kickabout 3D</title>
+<title>Kickabout 1v1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;800&display=swap">
 <style>
@@ -78,6 +78,12 @@
   .overlay p { margin: 0 0 24px; font-size: 20px; color: var(--hud-muted); }
   .choices { display: flex; flex-direction: column; gap: 12px; width: min(320px, 100%); margin: 0 auto; }
   .choices button { min-height: 56px; font-size: 22px; background: var(--accent); color: var(--accent-ink); }
+  .aim {
+    position: fixed; width: 88px; height: 88px; transform: translate(-50%, -50%);
+    border: 3px solid; border-radius: 50%; background: var(--hud-bg); pointer-events: none;
+  }
+  .aim[hidden] { display: none; }
+  .aim svg { display: block; width: 100%; height: 100%; }
   .error {
     position: fixed; inset: 0; display: grid; place-items: center;
     padding: 0 16px; text-align: center; font-size: 18px; color: var(--hud-muted);
@@ -85,12 +91,13 @@
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="c" aria-label="3D football pitch. Drag from one of your players to plan where they run."></canvas></div>
+<div id="stage"><canvas id="c" aria-label="3D football pitch. Tap to run, tap the ball to shoot, drag or hold a goal to move or turn it."></canvas></div>
 <header class="hud">
   <div class="brand" id="score" aria-live="polite"></div>
   <button id="newgame" type="button">New game</button>
 </header>
 <div class="bar" id="bar" hidden><span id="barText"></span><button id="done" type="button">Done</button></div>
+<div class="aim" id="aim" hidden><svg viewBox="-50 -50 100 100" aria-hidden="true"><path d="M-30 0V18H30V0" fill="rgba(255,255,255,0.25)" stroke="#fff" stroke-width="4"/><path d="M0-6V-40M-10-30L0-42L10-30" fill="none" stroke="#ffd23f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 <div class="overlay" id="overlay" hidden><div><h1 id="ovTitle"></h1><p id="ovText"></p><div class="choices" id="ovButtons"></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -241,8 +248,9 @@
     return m;
   }
 
-  function makeGoal(sign) {
-    // Built facing +z (net behind the line); rotated for the other end
+  const MOUTH = -GOAL_DEPTH / 2, PX = GOAL_HALF + POST_R;   // goal-local: z of the goal line, x of the outside of the posts
+  function makeGoal(owner, z, rot) {
+    // Built facing +z (net behind the line), then centred on its footprint so it turns in place
     const goal = new THREE.Group();
     const px = GOAL_HALF + POST_R;
     [-px, px].forEach(x => {
@@ -281,11 +289,14 @@
       goal.add(side);
     });
 
-    goal.position.z = sign * HL;
-    if (sign < 0) goal.rotation.y = Math.PI;
-    return goal;
+    goal.position.z = MOUTH;
+    const pivot = new THREE.Group();
+    pivot.add(goal);
+    scene.add(pivot);
+    return { mesh: pivot, owner, home: { x: 0, z, rot }, carrier: null, prev: null };
   }
-  scene.add(makeGoal(1), makeGoal(-1));
+  // Red's goal is at +z, Blue's at -z
+  const goals = [makeGoal('red', HL - MOUTH, 0), makeGoal('blue', -HL + MOUTH, Math.PI)];
 
   // ---- Corner flags ----
   const poleMat = new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.5 });
@@ -424,43 +435,57 @@
   window.addEventListener('resize', resize);
   resize();
 
-  // ---- Teams and players ----
+  // ---- Teams and players: one each ----
   const PLAYER_R = 1.6, PLAYER_H = 1.2;
-  const MAX_RUN = 70;                // longest planned run (m): two-thirds of the pitch
-  const DRAG = 3;                    // speed decay per second; launch speed = run length * DRAG, so a free run stops at the arrow tip
-  const STOP = 0.3, STEP = 1 / 240, MAX_PLAY = 4;   // small step so fast discs cannot pass through each other
+  const RUN = 25, CARRY = 15, TURN = Math.PI / 2;     // run and goal-carrying speeds (m/s), goal turning speed (rad/s)
+  const SHOT = 70, BALL_DRAG = 1;                     // every shot rolls SHOT / BALL_DRAG = 70 m: enough from kick off (52.5 m), not the full 105 m
+  const REACH = PLAYER_R + BALL_R + 0.3;              // a player shoots from just short of touching the ball
+  const HOLD_MS = 250, DRAG_PX = 12;                  // press this long to turn a goal; move this far to drag it instead
+  const STOP = 0.3, STEP = 1 / 240, MAX_PLAY = 12;
+  const clamp = THREE.MathUtils.clamp;
   const TEAMS = {
-    red: { name: 'Red', color: '#d32f2f' },     // own half +z, scores in the -z goal
-    blue: { name: 'Blue', color: '#1e5bc6' },   // own half -z, scores in the +z goal
+    red: { name: 'Red', color: '#d32f2f', kickoff: 12 },     // own half +z, scores in Blue's goal
+    blue: { name: 'Blue', color: '#1e5bc6', kickoff: -12 },  // own half -z, scores in Red's goal
   };
-  const KICKOFF = [[0, HL - 4], [-12, 14], [12, 14]];   // Red's spots; Blue mirrors them. First is the keeper.
 
-  const ballBody = { mesh: ball, r: BALL_R, m: 1, v: { x: 0, z: 0 } };
-  const players = [];
-  ['red', 'blue'].forEach(team => KICKOFF.forEach(() => {
+  const ballV = { x: 0, z: 0 };
+  const players = ['red', 'blue'].map(team => {
     const mesh = new THREE.Mesh(
       new THREE.CylinderGeometry(PLAYER_R, PLAYER_R, PLAYER_H, 32),
       new THREE.MeshStandardMaterial({ color: TEAMS[team].color, roughness: 0.5 })
     );
     mesh.castShadow = true;
     scene.add(mesh);
-    players.push({ mesh, team, r: PLAYER_R, m: 3, v: { x: 0, z: 0 }, plan: null, arrow: null });
-  }));
-  const bodies = [...players, ballBody];
+    // Translucent goal in the team colour shows where a planned goal move will leave it
+    const ghostMat = new THREE.MeshBasicMaterial({ color: TEAMS[team].color, transparent: true, opacity: 0.4, depthWrite: false });
+    const ghost = goals[0].mesh.clone();
+    ghost.traverse(o => { if (o.isMesh) { o.material = ghostMat; o.castShadow = false; } });
+    ghost.visible = false;
+    scene.add(ghost);
+    return { mesh, team, r: PLAYER_R, v: { x: 0, z: 0 }, act: null, arrow: null, ghost, passBall: false };
+  });
 
-  function kickOff() {
-    players.forEach((p, i) => {
-      const [x, z] = KICKOFF[i % KICKOFF.length];
-      const s = p.team === 'red' ? 1 : -1;
-      p.mesh.position.set(s * x, PLAYER_H / 2, s * z);
-    });
-    ball.position.set(0, BALL_R, 0);
-    bodies.forEach(b => { b.v.x = b.v.z = 0; });
+  // Goal-local <-> world, matching three.js rotation about y
+  function toWorld(g, x, z) {
+    const p = g.mesh.position, c = Math.cos(g.mesh.rotation.y), s = Math.sin(g.mesh.rotation.y);
+    return { x: p.x + x * c + z * s, z: p.z - x * s + z * c };
+  }
+  function toLocal(g, x, z) {
+    const p = g.mesh.position, c = Math.cos(g.mesh.rotation.y), s = Math.sin(g.mesh.rotation.y), dx = x - p.x, dz = z - p.z;
+    return { x: dx * c - dz * s, z: dx * s + dz * c };
   }
 
-  // ---- Planning arrows (flat on the grass, pointing along local +z) ----
+  function kickOff(resetGoals) {
+    if (resetGoals) goals.forEach(g => { g.mesh.position.set(g.home.x, 0, g.home.z); g.mesh.rotation.y = g.home.rot; });
+    players.forEach(p => { p.mesh.position.set(0, PLAYER_H / 2, TEAMS[p.team].kickoff); p.v.x = p.v.z = 0; });
+    ball.position.set(0, BALL_R, 0);
+    ballV.x = ballV.z = 0;
+    goals.forEach(g => { g.prev = toLocal(g, 0, 0); });
+  }
+
+  // ---- Plan previews: arrow from the player to its target, ghost goal for goal moves ----
   const HEAD_R = 1.8;                // triangle circumradius: tip at +HEAD_R, base at -HEAD_R/2
-  function showArrow(p) {
+  function showArrow(p, t) {
     if (!p.arrow) {
       const mat = new THREE.MeshBasicMaterial({ color: TEAMS[p.team].color, transparent: true, opacity: 0.9, depthWrite: false });
       const shaft = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), mat);
@@ -470,69 +495,138 @@
       scene.add(g);
       p.arrow = { g, shaft, head };
     }
-    const a = p.arrow;
-    a.g.visible = !!p.plan;
-    if (!p.plan) return;
-    const len = Math.hypot(p.plan.x, p.plan.z);
+    const a = p.arrow, dx = t ? t.x - p.mesh.position.x : 0, dz = t ? t.z - p.mesh.position.z : 0;
+    const len = Math.hypot(dx, dz);
+    a.g.visible = len >= 1;
+    if (!a.g.visible) return;
     a.g.position.set(p.mesh.position.x, 0.05, p.mesh.position.z);
-    a.g.rotation.y = Math.atan2(p.plan.x, p.plan.z);
+    a.g.rotation.y = Math.atan2(dx, dz);
     a.shaft.scale.z = Math.max(0.01, len - 1.5 * HEAD_R);
     a.head.position.z = len - HEAD_R;
   }
-  function hideArrows() { players.forEach(p => { if (p.arrow) p.arrow.g.visible = false; }); }
+  function showPlan(p) {
+    const a = p.act;
+    p.ghost.visible = !!a && a.type === 'goal';
+    if (p.ghost.visible) { p.ghost.position.set(a.x, 0, a.z); p.ghost.rotation.y = a.rot; }
+    showArrow(p, !a ? null : a.type === 'move' ? a : a.type === 'shoot' ? ball.position : a.goal.mesh.position);
+  }
+  function hidePlans() { players.forEach(p => { p.ghost.visible = false; if (p.arrow) p.arrow.g.visible = false; }); }
 
-  function setPlan(p, dx, dz) {
-    const len = Math.hypot(dx, dz);
-    if (len > MAX_RUN) { dx *= MAX_RUN / len; dz *= MAX_RUN / len; }
-    p.plan = len < 1 ? null : { x: dx, z: dz };
+  function planMove(p, x, z) {
+    p.act = { type: 'move', x: clamp(x, -GW + PLAYER_R, GW - PLAYER_R), z: clamp(z, -GL + PLAYER_R, GL - PLAYER_R) };
+    showPlan(p);
   }
 
-  // Computer (always Blue): nearest player runs through the ball; the keeper lines up with it.
-  function computerPlan() {
-    const mine = players.filter(p => p.team === 'blue');
-    const bx = ball.position.x, bz = ball.position.z;
-    const d = p => Math.hypot(bx - p.mesh.position.x, bz - p.mesh.position.z);
-    const near = mine.reduce((a, b) => (d(b) < d(a) ? b : a));
-    const k = 4 / Math.max(d(near), 0.01);       // aim 4 m beyond the ball so it arrives at speed
-    setPlan(near, (bx - near.mesh.position.x) * (1 + k), (bz - near.mesh.position.z) * (1 + k));
-    const keeper = mine[0];
-    if (keeper !== near) {
-      setPlan(keeper, THREE.MathUtils.clamp(bx, -GOAL_HALF, GOAL_HALF) - keeper.mesh.position.x, -HL + 4 - keeper.mesh.position.z);
+  // Computer (always Blue): goes for the ball every turn
+  function computerPlan() { players[1].act = { type: 'shoot' }; }
+
+  // ---- Simulation ----
+  function moveToward(pos, tx, tz, dist) {   // true once there
+    const dx = tx - pos.x, dz = tz - pos.z, d = Math.hypot(dx, dz);
+    if (d <= dist) { pos.x = tx; pos.z = tz; return true; }
+    pos.x += dx / d * dist; pos.z += dz / d * dist;
+    return false;
+  }
+
+  function shoot(p) {
+    // Aim at a random spot on the opponents' goal line (wherever it is now), far enough inside the posts to go in.
+    // From an angle the mouth looks narrower, so the spread shrinks with it.
+    const g = goals.find(g => g.owner !== p.team), l = toLocal(g, ball.position.x, ball.position.z);
+    const cos = Math.abs(MOUTH - l.z) / (Math.hypot(l.x, MOUTH - l.z) || 1);
+    const spread = Math.max(0, PX - (POST_R + BALL_R + 0.3) / Math.max(cos, 0.01));
+    const m = toWorld(g, (Math.random() * 2 - 1) * spread, MOUTH);
+    const dx = m.x - ball.position.x, dz = m.z - ball.position.z, d = Math.hypot(dx, dz) || 1;
+    if (!kicked) ballV.x = ballV.z = 0;
+    kicked = true;                                      // both kicking at the same instant: the kicks add up (head-on, they cancel)
+    ballV.x += dx / d * SHOT; ballV.z += dz / d * SHOT;
+    p.passBall = true;                                  // don't let the ball bounce off its own kicker
+  }
+
+  function stepPlayer(p, dt) {
+    const pos = p.mesh.position, x0 = pos.x, z0 = pos.z, a = p.act;
+    if (a && a.type === 'move') {
+      if (moveToward(pos, a.x, a.z, RUN * dt)) p.act = null;
+    } else if (a && a.type === 'shoot') {
+      if (Math.hypot(ball.position.x - pos.x, ball.position.z - pos.z) <= REACH) { shoot(p); p.act = null; }
+      else moveToward(pos, ball.position.x, ball.position.z, RUN * dt);
+    } else if (a && a.type === 'goal') {
+      // The player handles the goal from just behind the net, so they don't block the mouth
+      const g = a.goal, behind = () => toWorld(g, 0, -MOUTH + PLAYER_R);
+      if (g.carrier !== p) {
+        // Run to the goal; if the other player got there first, give up
+        const b = behind();
+        if (moveToward(pos, b.x, b.z, RUN * dt)) { if (g.carrier) p.act = null; else g.carrier = p; }
+      } else {
+        const there = moveToward(g.mesh.position, a.x, a.z, CARRY * dt);
+        const dr = a.rot - g.mesh.rotation.y, turned = Math.abs(dr) <= TURN * dt;
+        g.mesh.rotation.y = turned ? a.rot : g.mesh.rotation.y + Math.sign(dr) * TURN * dt;
+        const b = behind();
+        pos.x = b.x; pos.z = b.z;
+        if (there && turned) { g.carrier = null; p.act = null; }
+      }
+    }
+    p.v.x = (pos.x - x0) / dt; p.v.z = (pos.z - z0) / dt;
+  }
+
+  // Goal frame and net are solid: two sides and the back, as segments in goal-local coords [x0, z0, x1, z1]
+  const WALLS = [[-PX, MOUTH, -PX, -MOUTH], [-PX, -MOUTH, PX, -MOUTH], [PX, MOUTH, PX, -MOUTH]];
+  function hitGoal(g) {
+    const pos = ball.position, c = Math.cos(g.mesh.rotation.y), s = Math.sin(g.mesh.rotation.y), R = BALL_R + POST_R;
+    for (const [x0, z0, x1, z1] of WALLS) {
+      const l = toLocal(g, pos.x, pos.z);
+      const dx = l.x - clamp(l.x, x0, x1), dz = l.z - clamp(l.z, z0, z1), d = Math.hypot(dx, dz);
+      if (d >= R || d === 0) continue;
+      const w = toWorld(g, l.x + dx / d * (R - d), l.z + dz / d * (R - d));
+      pos.x = w.x; pos.z = w.z;
+      const nx = (dx * c + dz * s) / d, nz = (-dx * s + dz * c) / d, vn = ballV.x * nx + ballV.z * nz;
+      if (vn < 0) { ballV.x -= 1.4 * vn * nx; ballV.z -= 1.4 * vn * nz; }   // restitution 0.4: the net soaks it up
     }
   }
 
-  // ---- Physics: discs that slide, slow down, bounce off the grass edge and knock each other ----
+  let kicked = false;
   function step(dt) {
-    for (const b of bodies) {
-      if (!b.v.x && !b.v.z) continue;
-      const pos = b.mesh.position, isBall = b === ballBody;
-      const wasIn = Math.abs(pos.z) <= HL;
-      let nx = pos.x + b.v.x * dt, nz = pos.z + b.v.z * dt;
-      // The ball stops a player's width short of the grass edge, so it can't get stuck where nobody can reach behind it
-      const gap = b.r + (isBall ? 2 * PLAYER_R + 0.6 : 0);
-      const limX = GW - gap, limZ = GL - gap;
-      if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; b.v.x *= -0.55; }
-      if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; b.v.z *= -0.55; }
-      if (b === ballBody) roll(nx - pos.x, nz - pos.z);
-      pos.x = nx; pos.z = nz;
-      const f = Math.exp(-DRAG * dt);
-      b.v.x *= f; b.v.z *= f;
-      if (Math.hypot(b.v.x, b.v.z) < STOP) b.v.x = b.v.z = 0;
-      if (b === ballBody && wasIn && Math.abs(nz) > HL && Math.abs(nx) < GOAL_HALF) return goal(nz < 0 ? 'red' : 'blue');
+    kicked = false;
+    players.forEach(p => stepPlayer(p, dt));
+
+    const bp = ball.position;
+    if (ballV.x || ballV.z) {
+      let nx = bp.x + ballV.x * dt, nz = bp.z + ballV.z * dt;
+      const limX = GW - BALL_R, limZ = GL - BALL_R;
+      if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; ballV.x *= -0.55; }
+      if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; ballV.z *= -0.55; }
+      roll(nx - bp.x, nz - bp.z);
+      bp.x = nx; bp.z = nz;
+      const f = Math.exp(-BALL_DRAG * dt);
+      ballV.x *= f; ballV.z *= f;
+      if (Math.hypot(ballV.x, ballV.z) < STOP) ballV.x = ballV.z = 0;
     }
-    for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
-      const a = bodies[i], b = bodies[j], pa = a.mesh.position, pb = b.mesh.position;
-      const dx = pb.x - pa.x, dz = pb.z - pa.z, dist = Math.hypot(dx, dz), min = a.r + b.r;
-      if (dist >= min || dist === 0) continue;
-      const nx = dx / dist, nz = dz / dist, ia = 1 / a.m, ib = 1 / b.m;
-      const push = (min - dist) / (ia + ib);              // separate in proportion to lightness
-      pa.x -= nx * push * ia; pa.z -= nz * push * ia;
-      pb.x += nx * push * ib; pb.z += nz * push * ib;
-      const closing = (a.v.x - b.v.x) * nx + (a.v.z - b.v.z) * nz;
-      if (closing <= 0) continue;
-      const J = 1.8 * closing / (ia + ib);                // restitution 0.8
-      a.v.x -= J * ia * nx; a.v.z -= J * ia * nz;
-      b.v.x += J * ib * nx; b.v.z += J * ib * nz;
+    goals.forEach(hitGoal);
+
+    // Players push each other apart and knock the ball
+    const [pa, pb] = players.map(p => p.mesh.position);
+    let dx = pb.x - pa.x, dz = pb.z - pa.z, d = Math.hypot(dx, dz);
+    if (d < 2 * PLAYER_R && d > 0) {
+      const push = (2 * PLAYER_R - d) / 2;
+      pa.x -= dx / d * push; pa.z -= dz / d * push;
+      pb.x += dx / d * push; pb.z += dz / d * push;
+    }
+    for (const p of players) {
+      const pp = p.mesh.position, min = PLAYER_R + BALL_R;
+      dx = bp.x - pp.x; dz = bp.z - pp.z; d = Math.hypot(dx, dz);
+      if (d >= min) { p.passBall = false; continue; }
+      if (p.passBall || d === 0) continue;
+      const nx = dx / d, nz = dz / d;
+      bp.x = pp.x + nx * min; bp.z = pp.z + nz * min;
+      const closing = (p.v.x - ballV.x) * nx + (p.v.z - ballV.z) * nz;
+      if (closing > 0) { ballV.x += 1.5 * closing * nx; ballV.z += 1.5 * closing * nz; }
+    }
+
+    // Goal: the ball crossed the goal line from in front, between the posts, since the last step.
+    // Measured against the goal where it is now, so a goal dragged over the ball counts too.
+    for (const g of goals) {
+      const l = toLocal(g, bp.x, bp.z), was = g.prev;
+      g.prev = l;
+      if (was.z < MOUTH && l.z >= MOUTH && l.z <= -MOUTH && Math.abs(l.x) < PX) return goal(g.owner === 'red' ? 'blue' : 'red');
     }
   }
 
@@ -562,13 +656,18 @@
     document.querySelector('#ovButtons button').focus();
   }
 
+  function clearPlans() {
+    players.forEach(p => { p.act = null; });
+    goals.forEach(g => { g.carrier = null; });
+    hidePlans();
+  }
+
   function newGame() {
     score.red = score.blue = 0;
     showScore();
-    kickOff();
-    players.forEach(p => { p.plan = null; });
-    hideArrows();
-    overlay('Kickabout', 'Who is playing Blue?', [
+    kickOff(true);
+    clearPlans();
+    overlay('Kickabout', 'Tap to run. Tap the ball to shoot. Drag a goal to move it, or press and hold it to turn it. Who is playing Blue?', [
       ['A friend', () => { vsComputer = false; planTurn('red'); }],
       ['The computer', () => { vsComputer = true; planTurn('red'); }],
     ]);
@@ -579,7 +678,7 @@
       phase = 'plan';
       turn = team;
       turnBar.style.background = TEAMS[team].color;
-      barText.textContent = `${TEAMS[team].name}: drag your players`;
+      barText.textContent = `${TEAMS[team].name}: tap, then Done`;
       turnBar.hidden = false;
     };
     if (vsComputer) return start();
@@ -588,8 +687,8 @@
   }
 
   document.getElementById('done').addEventListener('click', () => {
-    if (phase !== 'plan') return;
-    hideArrows();
+    if (phase !== 'plan' || gesture) return;
+    hidePlans();
     if (turn === 'red' && !vsComputer) return planTurn('blue');
     if (turn === 'red') computerPlan();
     play();
@@ -599,35 +698,29 @@
     phase = 'play';
     playTime = 0;
     turnBar.hidden = true;
-    for (const p of players) {
-      showArrow(p);                                       // reveal both teams' moves while they happen
-      if (p.plan) { p.v.x = p.plan.x * DRAG; p.v.z = p.plan.z * DRAG; }
-    }
   }
 
   function endPlay() {
-    bodies.forEach(b => { b.v.x = b.v.z = 0; });
-    players.forEach(p => { p.plan = null; });
-    hideArrows();
+    ballV.x = ballV.z = 0;
+    clearPlans();
     planTurn('red');
   }
 
   function goal(team) {
     score[team]++;
     showScore();
-    players.forEach(p => { p.plan = null; });
-    hideArrows();
-    overlay('Goal!', `${TEAMS[team].name} scores`, [['Kick off', () => { kickOff(); planTurn('red'); }]]);
+    clearPlans();
+    overlay('Goal!', `${TEAMS[team].name} scores`, [['Kick off', () => { kickOff(false); planTurn('red'); }]]);
   }
 
   document.getElementById('newgame').addEventListener('click', newGame);
 
-  // ---- Planning input: drag from one of your players to where they should run ----
+  // ---- Planning input: tap the grass to run there, tap the ball to shoot, drag or hold a goal ----
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
-  let dragging = null, pointerId = null;
+  let gesture = null;
 
   function pointerToGround(e) {
     const r = canvas.getBoundingClientRect();
@@ -656,31 +749,66 @@
     ball.quaternion.premultiply(rollQ);
   }
 
+  // While a finger is on a goal, a badge away from the finger shows which way the planned goal will face
+  const aim = document.getElementById('aim'), aimSvg = aim.firstElementChild;
+  function showAim() {
+    const a = gesture.p.act, fwd = { x: -Math.sin(a.rot), z: -Math.cos(a.rot) };   // the mouth faces goal-local -z
+    const c = screenOf(new THREE.Vector3(a.x, 0, a.z), 0), f = screenOf(new THREE.Vector3(a.x + fwd.x * 10, 0, a.z + fwd.z * 10), 0);
+    aimSvg.style.transform = `rotate(${Math.atan2(f.x - c.x, c.y - f.y)}rad)`;
+    const up = gesture.cy - 120 > 70;                   // above the finger, or below it near the top of the screen
+    aim.style.left = clamp(gesture.cx, 56, innerWidth - 56) + 'px';
+    aim.style.top = gesture.cy + (up ? -120 : 120) + 'px';
+    aim.style.borderColor = TEAMS[gesture.p.team].color;
+    aim.hidden = false;
+  }
+
   canvas.addEventListener('pointerdown', e => {
-    if (phase !== 'plan' || dragging) return;
-    let best = null, bestD = Infinity;
-    for (const p of players) {
-      if (p.team !== turn) continue;
-      const s = screenOf(p.mesh.position, p.r);
-      const d = Math.hypot(e.clientX - s.x, e.clientY - s.y);
-      if (d <= Math.max(44, s.r + 28) && d < bestD) { best = p; bestD = d; }
-    }
-    if (!best) return;
+    if (phase !== 'plan' || gesture || !pointerToGround(e)) return;
     e.preventDefault();
-    dragging = best; pointerId = e.pointerId;
+    const p = players.find(p => p.team === turn);
+    const near = (pos, r, minPx, padPx) => {
+      const s = screenOf(pos, r), d = Math.hypot(e.clientX - s.x, e.clientY - s.y);
+      return d <= Math.max(minPx, s.r + padPx) ? d : Infinity;
+    };
+    const onBall = near(ball.position, BALL_R, 44, 28) < Infinity;
+    // Goals are tiny on a phone, so grab the nearest one within a generous finger-sized circle
+    const g = goals.map(g => ({ g, d: near(g.mesh.position, PX, 72, 40) })).filter(c => c.d < Infinity).sort((a, b) => a.d - b.d).map(c => c.g)[0];
+    if (onBall && !g) {
+      p.act = { type: 'shoot' };
+      return showPlan(p);
+    }
+    gesture = { p, goal: g, ball: onBall, id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, t0: performance.now(), tap: { x: hit.x, z: hit.z }, dragged: false, held: false };
     canvas.setPointerCapture(e.pointerId);
     canvas.classList.add('dragging');
+    if (!g) return planMove(p, hit.x, hit.z);
+    gesture.ox = g.mesh.position.x - hit.x; gesture.oz = g.mesh.position.z - hit.z;   // keep the goal under the finger
+    p.act = { type: 'goal', goal: g, x: g.mesh.position.x, z: g.mesh.position.z, rot: g.mesh.rotation.y };
+    showPlan(p);
+    showAim();
   });
 
   canvas.addEventListener('pointermove', e => {
-    if (!dragging || e.pointerId !== pointerId || !pointerToGround(e)) return;
-    setPlan(dragging, hit.x - dragging.mesh.position.x, hit.z - dragging.mesh.position.z);
-    showArrow(dragging);
+    if (!gesture || e.pointerId !== gesture.id || !pointerToGround(e)) return;
+    const { p, goal: g } = gesture;
+    gesture.cx = e.clientX; gesture.cy = e.clientY;
+    if (!g) return planMove(p, hit.x, hit.z);
+    showAim();
+    if (!gesture.dragged && Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy) < DRAG_PX) return;
+    gesture.dragged = true;
+    p.act.x = clamp(hit.x + gesture.ox, -GW + 4, GW - 4);   // keeps the whole goal on the grass at any angle
+    p.act.z = clamp(hit.z + gesture.oz, -GL + 4, GL - 4);
+    showPlan(p);
   });
 
   function release(e) {
-    if (!dragging || e.pointerId !== pointerId) return;
-    dragging = null; pointerId = null;
+    if (!gesture || e.pointerId !== gesture.id) return;
+    // A quick tap near a goal shoots if it was on the ball, otherwise just runs there
+    if (gesture.goal && !gesture.dragged && !gesture.held) {
+      if (gesture.ball) { gesture.p.act = { type: 'shoot' }; showPlan(gesture.p); }
+      else planMove(gesture.p, gesture.tap.x, gesture.tap.z);
+    }
+    gesture = null;
+    aim.hidden = true;
     canvas.classList.remove('dragging');
   }
   canvas.addEventListener('pointerup', release);
@@ -691,11 +819,20 @@
   const clock = new THREE.Clock();
   function tick() {
     const dt = Math.min(clock.getDelta(), 0.05);
+    if (gesture && gesture.goal && !gesture.dragged && performance.now() - gesture.t0 > HOLD_MS) {
+      gesture.held = true;
+      gesture.p.act.rot -= TURN * dt;                   // clockwise seen from above, at the speed the player will turn it
+      showPlan(gesture.p);
+      showAim();
+    }
     if (phase === 'play') {
       playTime += dt;
       const n = Math.ceil(dt / STEP);
       for (let i = 0; i < n && phase === 'play'; i++) step(dt / n);
-      if (phase === 'play' && (playTime > MAX_PLAY || bodies.every(b => !b.v.x && !b.v.z))) endPlay();
+      if (phase === 'play') {
+        players.forEach(showPlan);                      // both teams' plans show while they happen
+        if (playTime > MAX_PLAY || (players.every(p => !p.act) && !ballV.x && !ballV.z)) endPlay();
+      }
     }
     ring.position.x = ball.position.x;
     ring.position.z = ball.position.z;
