@@ -130,7 +130,7 @@
   <button id="newgame" type="button">New game</button>
 </header>
 <div class="banner" id="banner" hidden></div>
-<div class="rule" id="rule" hidden><small>NEW RULE:</small><span id="ruleText"></span><i id="ruleBar"><b></b></i></div>
+<div class="rule" id="rule" hidden><small id="ruleLabel">NEW RULE:</small><span id="ruleText"></span><i id="ruleBar"><b></b></i></div>
 <div class="bubble" id="bubble" hidden><b></b></div>
 <div class="toast" id="toast" hidden></div>
 <button class="grab" id="grab" type="button" hidden>Grab goal</button>
@@ -664,6 +664,15 @@
     rule_notouch: { force: 1, ms: 2600, lines: ['New rule! Hands off the nets!'] },
     rule_keeper: { force: 1, ms: 2600, lines: ["New rule! I'm in goal!"] },
     rule_giant: { force: 1, ms: 2600, lines: ['New rule! GIANT BALL!'] },
+    dogIn: { force: 1, lines: ['BISCUIT! NO!'] },
+    dogTakes: { p: 0.8, lines: ['Biscuit, drop it!'] },
+    dogKid: { force: 1, lines: ['Good boy Biscuit!', "He's on my team!"] },
+    dogRed: { force: 1, lines: ['BISCUIT! NO!', "That doesn't count!"] },
+    overFence: { force: 1, ms: 1300, lines: ['Over the fence!', 'You get it!'] },
+    neighbour: { force: 1, ms: 1500, lines: ['Is this yours AGAIN?'] },
+    mum: { force: 1, ms: 2800, lines: ["Tea's ready!"] },
+    teaWins: { lines: ['I WIN! Now tea!', 'Winner picks pudding!'] },
+    teaLoses: { lines: ["But I wasn't finished!", 'Five more minutes!', "That's not fair, Mum called!"] },
     kidWins: { lines: ['I WIN! I WIN!', "I'm the champion!", 'Told you I was the best!'] },
     kidLoses: { lines: ['Best of seven?!', 'That was just practice!', 'Again, again!'] },
   };
@@ -837,6 +846,8 @@
 
   function kickOff(resetGoals) {
     players.forEach(drop);
+    dogDrop();
+    if (resetGoals) resetEvents();
     if (resetGoals) goals.forEach(g => { g.mesh.position.set(g.home.x, 0, g.home.z); g.mesh.rotation.y = g.home.rot; });
     players.forEach(p => {
       const z = TEAMS[p.team].kickoff;
@@ -855,6 +866,7 @@
   function kick(p, x, z) {   // true if the ball was in reach
     const bp = ball.position, pp = p.mesh.position;
     if (p.carry || p.kickCd > 0 || Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R > KICK_RANGE) return false;
+    dogDrop();
     const dx = x - bp.x, dz = z - bp.z, d = Math.hypot(dx, dz) || 1;
     ballV.x = dx / d * KICK; ballV.z = dz / d * KICK;
     p.passBall = true;                                  // don't let the ball bounce off its own kicker
@@ -994,10 +1006,14 @@
   }
   function step(dt) {
     players.forEach(p => stepPlayer(p, dt));
+    if (phase === 'fence') return;
+    dogStep(dt);
 
     const bp = ball.position, limX = GW - BALL_R, limZ = GL - BALL_R;
     if (ballV.x || ballV.z) {
       let nx = bp.x + ballV.x * dt, nz = bp.z + ballV.z * dt;
+      const side = Math.abs(nx) > limX;
+      if ((side || nz < -limZ) && phase === 'play' && fenceCd <= 0 && Math.hypot(ballV.x, ballV.z) > FLY_V && Math.random() < 0.35) return startFence(side ? Math.sign(nx) : 0, side ? 0 : -1, nx, nz);
       if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; ballV.x *= -BOUNCE; }
       if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; ballV.z *= -BOUNCE; }
       roll(nx - bp.x, nz - bp.z);
@@ -1025,6 +1041,7 @@
       const pp = p.mesh.position, min = PLAYER_R + BALL_R;
       dx = bp.x - pp.x; dz = bp.z - pp.z; d = Math.hypot(dx, dz);
       if (d >= min) { p.passBall = false; continue; }
+      dogDrop(p);
       if (p.passBall || d === 0) continue;
       const nx = dx / d, nz = dz / d;
       bp.x = pp.x + nx * min; bp.z = pp.z + nz * min;
@@ -1034,14 +1051,11 @@
     bounceBall();
     bp.x = clamp(bp.x, -limX, limX); bp.z = clamp(bp.z, -limZ, limZ);
     // A ball left pinned in a corner or against the fence or clutter (or wedged by a goal) is fetched back to open lawn
-    pinT = !ballV.x && !ballV.z && clear(bp.x, bp.z) < BALL_R + 0.4 ? pinT + dt : 0;
+    pinT = !ballV.x && !ballV.z && !dog.has && clear(bp.x, bp.z) < BALL_R + 0.4 ? pinT + dt : 0;
     if (pinT > 4) {
       pinT = 0;
-      const x0 = bp.x, z0 = bp.z;   // nearest open lawn: the first ring of spots around it with room to spare
-      for (let r = 1; r < 30; r++) {
-        const spots = Array.from({ length: 16 }, (_, i) => [x0 + Math.cos(i * 0.3927) * r, z0 + Math.sin(i * 0.3927) * r]).filter(([x, z]) => clear(x, z) > BALL_R + 2.2);
-        if (spots.length) { [bp.x, bp.z] = spots[Math.floor(Math.random() * spots.length)]; break; }
-      }
+      const x0 = bp.x, z0 = bp.z, spot = openLawn(x0, z0);   // nearest open lawn
+      if (spot) [bp.x, bp.z] = spot;
       toast('The kid fetched the ball');
       say(sd(OBST[3], x0, z0) < 3 ? 'fetchedPool' : 'fetched');
     }
@@ -1261,6 +1275,285 @@
   }
   const kid = makeKid(players[1], players[0]);
 
+  // ---- Garden events: Biscuit the dog, a ball over the fence (with the neighbour), and Mum's tea call ----
+  const DOG_R = 0.95, DOG_RUN = 11, DOG_CARRY = 9.5, FLY_V = 22, TEA_T = 240;   // dog size (m) and speeds (m/s); ball speed that can clear the fence; seconds of play before tea
+  const piece = (parent, geo, col, x, y, z, sx = 1, sy = 1, sz = 1) => {
+    const m = new THREE.Mesh(geo, mat(col));
+    m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m);
+    return m;
+  };
+  const ball8 = r => new THREE.SphereGeometry(r, 10, 8), cyl8 = (rt, rb, h) => new THREE.CylinderGeometry(rt, rb, h, 8);
+
+  // Biscuit: a scruffy light-brown dog built like the people (toy primitives, +z forward). flip is the body pivot so he can roll onto his back.
+  function makeDog() {
+    const root = new THREE.Group(), flip = new THREE.Group(), head = new THREE.Group();
+    root.scale.setScalar(1.1); root.add(flip); flip.add(head); head.position.set(0, 0.4, 0.8);
+    const fur = '#c8955a', pale = '#ead2a6', dark = '#7a4b25', tuft = '#a9763f';
+    piece(flip, ball8(0.5), fur, 0, 0, 0, 0.78, 0.72, 1.15);
+    piece(flip, ball8(0.3), pale, 0, -0.1, 0.45, 1, 0.9, 1);
+    [[0.15, 0.38, 0.1, 0.3], [-0.2, 0.36, -0.2, -0.4], [0, 0.4, -0.45, 0.1], [0.12, 0.34, 0.5, -0.2]].forEach(([x, y, z, r]) => piece(flip, new THREE.ConeGeometry(0.1, 0.22, 5), tuft, x, y, z).rotation.z = r * 2);
+    const col = piece(flip, new THREE.TorusGeometry(0.27, 0.05, 6, 12), '#e53935', 0, 0.24, 0.62); col.rotation.x = 1.2;
+    piece(head, ball8(0.36), fur, 0, 0, 0);
+    piece(head, new THREE.BoxGeometry(0.26, 0.2, 0.36), pale, 0, -0.08, 0.36);
+    piece(head, ball8(0.07), '#1b1b22', 0, 0.0, 0.56);
+    [1, -1].forEach(sx => piece(head, ball8(0.055), '#1b1b22', sx * 0.14, 0.1, 0.3));
+    piece(head, ball8(0.2), tuft, 0, 0.2, 0.18, 1.3, 0.6, 0.9);   // scruffy fringe over the eyes
+    piece(head, new THREE.ConeGeometry(0.08, 0.28, 5), tuft, 0.05, 0.4, -0.05).rotation.z = -0.3;
+    const tongue = piece(head, new THREE.BoxGeometry(0.1, 0.03, 0.18), '#e8788f', 0, -0.2, 0.46);
+    const ears = [1, -1].map(sx => {
+      const e = new THREE.Group(); e.position.set(sx * 0.28, 0.24, -0.02); head.add(e);
+      piece(e, ball8(0.17), dark, 0, -0.14, 0, 0.4, 1, 0.75);
+      return e;
+    });
+    const legs = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => {
+      const g = new THREE.Group(); g.position.set(sx * 0.28, -0.22, sz * 0.45); flip.add(g);
+      piece(g, cyl8(0.09, 0.08, 0.55), fur, 0, -0.28, 0);
+      piece(g, ball8(0.12), pale, 0, -0.55, 0.04, 1, 0.7, 1.3);
+      return g;
+    });
+    const tail = new THREE.Group(), tp = new THREE.Group();
+    tail.position.set(0, 0.2, -0.78); tp.rotation.x = -0.8; flip.add(tail); tail.add(tp);
+    piece(tp, cyl8(0.06, 0.09, 0.6), fur, 0, 0.3, 0);
+    piece(tp, ball8(0.11), pale, 0, 0.62, 0);
+    const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, depthWrite: false }));
+    disc.rotation.x = -Math.PI / 2; disc.position.y = 0.025; disc.scale.setScalar(0.9); root.add(disc);
+    return { root, flip, head, ears, legs, tail, tongue };
+  }
+  const dog = { rig: makeDog(), v: { x: 0, z: 0 }, target: null, speed: DOG_RUN, state: 'gone', has: false, cd: 0, t: 0, life: 0, h: 0, jam: 0, wp: null, path: [], wpT: 0, spot: null, rt: 0, lying: false, hop: 0, ph: 0, amp: 0, flip: 0, tm: 0 };
+  dog.mesh = dog.rig.root; dog.mesh.visible = false; scene.add(dog.mesh);
+  let dogT = 60, playT = 0, fenceCd = 0, teaOn = false, teaEnd = false, fence = null;   // next-dog countdown; seconds of play; fence cooldown; Mum has called; the match ended on her call; the fence stoppage
+
+  // The grumpy neighbour: head, shoulders and a flat cap, who pops up behind the fence
+  const nb = (() => {
+    const g = new THREE.Group(), skin = '#d9a27c', grey = '#8d8d86';
+    piece(g, new THREE.BoxGeometry(1.9, 0.8, 0.9), '#7c8f6a', 0, 1.45, 0);
+    piece(g, cyl8(0.2, 0.2, 0.3), skin, 0, 1.95, 0);
+    piece(g, ball8(0.52), skin, 0, 2.4, 0, 1, 1.05, 1);
+    piece(g, cyl8(0.56, 0.56, 0.2), '#5d6270', 0, 2.8, 0);
+    piece(g, new THREE.BoxGeometry(0.8, 0.06, 0.5), '#5d6270', 0, 2.72, 0.58);
+    [1, -1].forEach(sx => {
+      piece(g, ball8(0.1), '#ffffff', sx * 0.2, 2.48, 0.46);
+      piece(g, ball8(0.05), '#1b1b22', sx * 0.2, 2.46, 0.55);
+      piece(g, new THREE.BoxGeometry(0.34, 0.09, 0.08), grey, sx * 0.2, 2.62, 0.5).rotation.z = sx * 0.5;   // brows slanting down to the nose
+      piece(g, new THREE.BoxGeometry(0.1, 0.06, 0.06), '#3a2418', sx * 0.15, 1.97, 0.5).rotation.z = -sx * 0.6;   // corners of a frown
+      piece(g, ball8(0.2), skin, sx * 0.9, 1.4, 0.4);
+    });
+    piece(g, ball8(0.13), '#c98c68', 0, 2.34, 0.55);
+    piece(g, new THREE.BoxGeometry(0.42, 0.12, 0.12), grey, 0, 2.17, 0.5);
+    piece(g, new THREE.BoxGeometry(0.26, 0.06, 0.06), '#3a2418', 0, 2.0, 0.5);
+    g.scale.setScalar(1.7); g.visible = false; scene.add(g);
+    return g;
+  })();
+
+  // Somewhere sunny and out of the way (not in a goal mouth, not on the ball) for a lie-down
+  function restSpot() {
+    const bp = ball.position;
+    const ok = Array.from({ length: 40 }, () => [rnd(-9, 9), rnd(-16, 16)]).filter(([x, z]) => clear(x, z) > 3 && Math.hypot(x - bp.x, z - bp.z) > 4 && goals.every(g => Math.hypot(g.mesh.position.x - x, g.mesh.position.z - z) > 6.5));
+    const [x, z] = ok.length ? pick(ok) : [0, 0];
+    return { x, z };
+  }
+  // First open lawn (room to spare, clear of the goals) in rings round a point, or null
+  function openLawn(x0, z0, r1 = 1) {
+    for (let r = r1; r < 30; r++) {
+      const spots = Array.from({ length: 16 }, (_, i) => [x0 + Math.cos(i * 0.3927) * r, z0 + Math.sin(i * 0.3927) * r])
+        .filter(([x, z]) => clear(x, z) > BALL_R + 2.2 && goals.every(g => Math.hypot(g.mesh.position.x - x, g.mesh.position.z - z) > 4.5));
+      if (spots.length) return pick(spots);
+    }
+    return null;
+  }
+
+  function dogSpawn() {
+    const d = dog;
+    Object.assign(d, { state: 'enter', has: false, cd: 0, t: rnd(10, 15), life: 0, wp: null, path: [], jam: 0, lying: false, flip: 0, hop: 0, target: null });
+    d.mesh.position.set(rnd(-3, 3), 0, HZ - 2); d.v.x = 0; d.v.z = -DOG_RUN; d.h = PI; d.mesh.visible = true;
+    toast("Biscuit's on the pitch!");
+    say('dogIn');
+  }
+  function dogDrop(by) {   // by: the player who bumped or kicked it loose, or nobody
+    const d = dog;
+    if (!d.has) return;
+    d.has = false; d.cd = 2.2; d.wp = null; d.path = [];
+    if (d.state === 'carry') d.state = 'chase';
+    if (by) {
+      const bp = ball.position, q = by.mesh.position, l = Math.hypot(bp.x - q.x, bp.z - q.z) || 1;
+      ballV.x = (bp.x - q.x) / l * 8; ballV.z = (bp.z - q.z) / l * 8; d.hop = 0.4;
+    }
+  }
+  function dogRest() {
+    dogDrop();
+    Object.assign(dog, { state: 'rest', rt: rnd(5, 8), lying: false, wp: null, path: [], spot: restSpot() });
+  }
+
+  // Wander to random spots, dodging away from whoever is nearest; with the ball it sometimes makes a run through a goal mouth
+  function dogRoam() {
+    const d = dog, pos = d.mesh.position;
+    if (!d.wp || d.wpT <= 0 || d.jam > 1.2 || Math.hypot(d.wp.x - pos.x, d.wp.z - pos.z) < (d.wp.goal ? 1 : 2.5)) {
+      if (d.path.length) d.wp = d.path.shift();
+      else if (d.has && Math.random() < 0.3) {
+        const g = pick(goals), f = rnd(-1.5, 1.5), a = toWorld(g, f, -8);
+        d.wp = fixTarget(a.x, a.z, 2.4); d.path = [Object.assign(toWorld(g, f, 0.2), { goal: true })];
+      } else d.wp = fixTarget(rnd(-9, 9), rnd(-16, 16), 2.4);
+      d.wpT = rnd(2.5, 4); d.jam = 0;
+    }
+    const n = players.reduce((a, p) => Math.hypot(p.mesh.position.x - pos.x, p.mesh.position.z - pos.z) < Math.hypot(a.mesh.position.x - pos.x, a.mesh.position.z - pos.z) ? p : a);
+    const dn = Math.hypot(pos.x - n.mesh.position.x, pos.z - n.mesh.position.z) || 1, dx = d.wp.x - pos.x, dz = d.wp.z - pos.z, dl = Math.hypot(dx, dz) || 1;
+    const k = dn < 9 ? (9 - dn) / 9 * (d.wp.goal ? 0.6 : 2.5) : 0;
+    const ux = dx / dl + (pos.x - n.mesh.position.x) / dn * k, uz = dz / dl + (pos.z - n.mesh.position.z) / dn * k, ul = Math.hypot(ux, uz) || 1, st = Math.min(dl, 8);
+    const t = fixTarget(pos.x + ux / ul * st, pos.z + uz / ul * st, d.wp.goal ? 1 : 2.4);
+    d.target = via(pos.x, pos.z, t.x, t.z, 2);
+    d.speed = d.has ? DOG_CARRY : 9;
+  }
+
+  function dogAI(dt) {
+    const d = dog, pos = d.mesh.position, bp = ball.position;
+    if (d.state === 'gone') return;
+    d.t -= dt; d.cd -= dt; d.hop -= dt; d.life += dt; d.wpT -= dt;
+    d.jam = d.target && !d.lying && Math.hypot(d.v.x, d.v.z) < 1 ? d.jam + dt : 0;
+    if (d.life > 45 && d.state !== 'leave') { dogDrop(); d.lying = false; d.state = 'leave'; }   // however it's going, it goes home in the end
+    switch (d.state) {
+      case 'enter':
+        d.speed = DOG_RUN; d.target = { x: pos.x, z: GL - 5 };
+        if (pos.z < GL - 1.5) d.state = 'chase';
+        break;
+      case 'chase': case 'carry': {
+        if (d.t <= 0 || d.life > 30) return dogRest();
+        if (d.has || d.cd > 0 || phase !== 'play') { dogRoam(); break; }
+        d.speed = DOG_RUN;
+        const t = fixTarget(bp.x + ballV.x * 0.25, bp.z + ballV.z * 0.25, 1);
+        d.target = via(pos.x, pos.z, t.x, t.z, 1.3);
+        if (Math.hypot(bp.x - pos.x, bp.z - pos.z) < 1.5 + BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 10) {
+          d.has = true; d.state = 'carry'; d.t = Math.max(d.t, 4); d.wp = null; d.path = [];
+          say('dogTakes');
+        }
+        break;
+      }
+      case 'rest':
+        d.speed = 8;
+        if (!d.lying) {
+          d.target = via(pos.x, pos.z, d.spot.x, d.spot.z, 1.3);
+          if (Math.hypot(d.spot.x - pos.x, d.spot.z - pos.z) < 1.2) { d.lying = true; d.target = null; }
+        } else if ((d.rt -= dt) <= 0) { d.lying = false; d.state = 'leave'; }
+        break;
+      case 'leave':
+        d.speed = DOG_RUN; d.target = { x: 0, z: HZ - 2 };
+        if (pos.z > GL + 6) { d.state = 'gone'; d.mesh.visible = false; dogT = rnd(60, 90); }
+    }
+  }
+
+  // Per physics step: the dog's movement, being bumped by the players, and the ball held just in front of its nose
+  function dogStep(dt) {
+    const d = dog, pos = d.mesh.position, v = d.v;
+    if (d.state === 'gone') return;
+    const t = d.lying ? null : d.target;
+    let wx = 0, wz = 0;
+    if (t) {
+      const dx = t.x - pos.x, dz = t.z - pos.z, dd = Math.hypot(dx, dz);
+      if (dd > 0.05) { const s = Math.min(d.speed, dd * 6); wx = dx / dd * s; wz = dz / dd * s; }
+    }
+    const ax = wx - v.x, az = wz - v.z, am = Math.hypot(ax, az), a = 50 * dt;
+    if (am <= a) { v.x = wx; v.z = wz; } else { v.x += ax / am * a; v.z += az / am * a; }
+    pos.x += v.x * dt; pos.z += v.z * dt;
+    if (d.state !== 'enter' && d.state !== 'leave') inBounds(pos, DOG_R);
+    keepOut(pos, DOG_R, v);
+    if (Math.hypot(v.x, v.z) > 1.2) d.h += wrap(Math.atan2(v.x, v.z) - d.h) * (1 - Math.exp(-14 * dt));
+    for (const p of players) {   // runs into him: he's shoved aside and drops the ball
+      const q = p.mesh.position, dx = pos.x - q.x, dz = pos.z - q.z, dd = Math.hypot(dx, dz), min = PLAYER_R + DOG_R;
+      if (dd < min && dd > 0) {
+        pos.x += dx / dd * (min - dd); pos.z += dz / dd * (min - dd); v.x += dx / dd * 4; v.z += dz / dd * 4;
+        dogDrop(p);
+      }
+    }
+    if (d.has) {
+      const hd = 1.5 + BALL_R, bp = ball.position, nx = pos.x + Math.sin(d.h) * hd, nz = pos.z + Math.cos(d.h) * hd;
+      roll(nx - bp.x, nz - bp.z);
+      bp.x = nx; bp.z = nz; ballV.x = ballV.z = 0;
+    }
+  }
+
+  function animateDog(dt) {
+    const d = dog, r = d.rig, sp = Math.hypot(d.v.x, d.v.z);
+    if (d.state === 'gone') return;
+    d.tm += dt; d.hop = Math.max(d.hop, -1);
+    d.amp += (Math.min(1, sp / 4) - d.amp) * (1 - Math.exp(-14 * dt));
+    d.ph += sp * dt * 2.4;
+    d.flip += ((d.lying ? 1 : 0) - d.flip) * (1 - Math.exp(-7 * dt));
+    const f = ease(clamp(d.flip, 0, 1)), a = d.amp, sw = Math.sin(d.ph), hop = d.hop > 0 ? Math.sin(Math.PI * d.hop / 0.4) * 0.5 : 0;
+    d.mesh.position.y = 0;
+    d.mesh.rotation.y = d.h;
+    r.flip.position.y = lerp(0.82 + Math.abs(sw) * 0.1 * a + hop, 0.45, f);
+    r.flip.rotation.z = Math.PI * f;
+    r.flip.rotation.x = sw * 0.06 * a;
+    r.legs.forEach((g, i) => { g.rotation.x = lerp(((i === 0 || i === 3) ? sw : -sw) * 0.9 * a, Math.sin(d.tm * 3 + i * 1.7) * 0.5 - 0.3, f); });
+    r.tail.rotation.y = Math.sin(d.tm * (d.lying ? 7 : 15)) * 0.7;
+    r.ears.forEach((e, i) => { e.rotation.z = (i ? -1 : 1) * (0.3 + 0.5 * a + Math.sin(d.ph * 2) * 0.12 * a); });
+    r.head.rotation.x = d.has ? 0.3 + Math.sin(d.tm * 9) * 0.05 : -0.05 * a;
+    r.tongue.visible = a > 0.5 || d.lying;
+  }
+
+  // Over the fence: a very hard hit on the side or far fence sometimes clears it. Play stops for about 3 s: the ball arcs away, the neighbour pops up
+  // behind the fence, grumbles, and lobs it back onto open lawn near where it went out.
+  function startFence(ox, oz, nx, nz) {
+    const x0 = ox ? ox * GW : clamp(nx, -4, 3), z0 = ox ? clamp(nz, -GL + 3, GL - 6) : -GL;
+    const land = openLawn(x0 - ox * 3, z0 - oz * 3, 1) || [0, 0];
+    fence = { t: 0, ox, oz, x0, z0, land: { x: land[0], z: land[1] }, said: false, lobbed: false, sx: 0, sz: 0 };
+    phase = 'fence';
+    players.forEach(p => { p.target = null; });
+    dog.v.x = dog.v.z = 0; dog.target = null;
+    ballV.x = ballV.z = 0; shotChk = 0;
+    nb.position.set(x0 + ox * 1.0, -3.4, z0 + oz * 1.0); nb.rotation.y = Math.atan2(-ox, -oz);
+    toast('The ball went over the fence!');
+    say('overFence');
+  }
+  function fenceStep(dt) {
+    const f = fence, bp = ball.position, t = (f.t += dt), { ox, oz } = f;
+    if (t < 0.9) {             // up and over, out of sight
+      const u = t / 0.9, s = -BALL_R + 8 * u;
+      bp.set(f.x0 + ox * s, BALL_R + 5 * Math.sin(Math.PI * Math.sqrt(u)), f.z0 + oz * s);
+      ball.rotateX(dt * 14);
+      ball.visible = u < 0.6;
+    } else {
+      nb.visible = true;
+      const up = ease(clamp((t - 0.9) / 0.3, 0, 1)) * (1 - ease(clamp((t - 2.3) / 0.4, 0, 1)));
+      nb.position.y = lerp(-3.4, 0.2, up);
+      if (!f.said && t >= 1.15) { f.said = true; say('neighbour', undefined, { x: nb.position.x, z: nb.position.z, y: 5.2 }); }
+      if (t >= 1.9) {          // the lob back
+        if (!f.lobbed) { f.lobbed = true; f.sx = nb.position.x - ox * 0.4; f.sz = nb.position.z - oz * 0.4; ball.visible = true; }
+        const u = Math.min(1, (t - 1.9) / 0.9);
+        bp.set(lerp(f.sx, f.land.x, u), BALL_R + (2.4 - BALL_R) * (1 - u) + 5 * Math.sin(Math.PI * u), lerp(f.sz, f.land.z, u));
+        ball.rotateX(dt * 10);
+        if (t >= 2.85) endFence();
+      }
+    }
+  }
+  function endFence() {
+    ball.position.set(fence.land.x, BALL_R, fence.land.z);
+    ball.visible = true; nb.visible = false; fence = null;
+    ballV.x = ballV.z = 0; fenceCd = 30;
+    goals.forEach(g => { g.prev = toLocal(g, ball.position.x, ball.position.z); });   // a stale position must not read as a goal
+    phase = 'play';
+  }
+
+  // Tea time: Mum calls from the house and the next goal ends the match. It takes over the rule card (a "next goal wins" rule already running is the same thing).
+  function callTea() {
+    teaOn = true;
+    if (!is('nextwins')) {
+      if (rule.id) endRule(false);
+      rule.id = 'tea'; rule.t = rule.dur = 0;
+      ruleLabelEl.textContent = 'TEA TIME:'; ruleTextEl.textContent = 'Next goal wins!';
+      ruleFill.parentNode.style.display = 'none';
+      ruleEl.hidden = false;
+    }
+    toast("Tea's ready! Next goal wins!");
+    say('mum', undefined, { x: 0, z: GL + 6, y: 2 });
+  }
+
+  function resetEvents() {
+    dogDrop();
+    Object.assign(dog, { state: 'gone', lying: false, target: null }); dog.v.x = dog.v.z = 0; dog.mesh.visible = false;
+    fence = null; nb.visible = false; ball.visible = true; ball.position.y = BALL_R;
+    teaOn = teaEnd = false; playT = 0; fenceCd = 0;
+  }
+
   // ---- Game flow ----
   let phase = 'overlay', pauseT = 0;      // overlay (start / end) -> play <-> goal (short celebration)
   const score = { red: 0, blue: 0 };
@@ -1269,12 +1562,12 @@
 
   // ---- The kid's speech bubble: pops up over the kid, one at a time, with a cooldown so it doesn't chatter ----
   const bubbleEl = document.getElementById('bubble'), bubbleIn = bubbleEl.firstChild;
-  const ruleEl = document.getElementById('rule'), ruleTextEl = document.getElementById('ruleText'), ruleFill = document.querySelector('#ruleBar b');
+  const ruleEl = document.getElementById('rule'), ruleLabelEl = document.getElementById('ruleLabel'), ruleTextEl = document.getElementById('ruleText'), ruleFill = document.querySelector('#ruleBar b');
   const hudEl = document.querySelector('.hud'), bv = new THREE.Vector3();
-  let T = 0, sayCd = 0, bubbleUntil = 0, idleT = 0, shotChk = 0, ruleT = 0, scorer = null, decided = null;   // game clock; next chance to speak; when the bubble goes; idle / shot-missed / next-rule timers; last scorer; who the "next goal wins" rule crowned
+  let speakerAt = null, T = 0, sayCd = 0, bubbleUntil = 0, idleT = 0, shotChk = 0, ruleT = 0, scorer = null, decided = null;   // game clock; next chance to speak; when the bubble goes; idle / shot-missed / next-rule timers; last scorer; who the "next goal wins" rule crowned
   const pick = a => a[Math.floor(Math.random() * a.length)];
 
-  function say(ev, line) {
+  function say(ev, line, at) {
     const e = SAY[ev];
     if (phase === 'overlay' || (!e.force && (T < sayCd || Math.random() > e.p))) return;
     const m = e[mood()], mix = m && Math.random() < 0.6;
@@ -1282,6 +1575,7 @@
     if (mix && mood() === 'sulk' && phase === 'play' && !players[1].carry) pose(players[1], 'stamp', 1.2);   // a sulky line: stamp about briefly
     bubbleEl.hidden = false;
     bubbleIn.style.animation = 'none'; void bubbleIn.offsetWidth; bubbleIn.style.animation = '';   // replay the pop
+    speakerAt = at || null;
     bubbleUntil = T + (e.ms || 1800) / 1000;
     sayCd = bubbleUntil + 2;
   }
@@ -1290,9 +1584,9 @@
   function placeBubble() {
     if (bubbleEl.hidden) return;
     if (T > bubbleUntil) { bubbleEl.hidden = true; return; }
-    const W = canvas.clientWidth, H = canvas.clientHeight, pos = players[1].mesh.position, w = bubbleEl.offsetWidth, h = bubbleEl.offsetHeight;
+    const W = canvas.clientWidth, H = canvas.clientHeight, pos = speakerAt || players[1].mesh.position, w = bubbleEl.offsetWidth, h = bubbleEl.offsetHeight;
     const proj = y => { bv.set(pos.x, y, pos.z).project(camera); return [(bv.x + 1) / 2 * W, (1 - bv.y) / 2 * H]; };
-    const [kx, kyHead] = proj(players[1].rig.top), [, kyFoot] = proj(0);
+    const [kx, kyHead] = proj(speakerAt ? speakerAt.y : players[1].rig.top), [, kyFoot] = proj(0);
     const top = Math.max(hudEl.getBoundingClientRect().bottom, ruleEl.hidden ? 0 : ruleEl.getBoundingClientRect().bottom) + 6;
     const bot = (grabBtn.hidden ? H : grabBtn.getBoundingClientRect().top) - 8;
     const below = kyHead - h - 10 < top, x = clamp(kx - w / 2, 8, W - w - 8), y = clamp(below ? kyFoot + 12 : kyHead - h - 10, top, bot - h);
@@ -1310,7 +1604,7 @@
     if (r.id === 'notouch') { players.forEach(drop); kid.cancel(); }
     if (r.id === 'keeper') kid.cancel();
     if (r.id === 'giant') setBall(1.6);
-    ruleTextEl.textContent = r.text;
+    ruleLabelEl.textContent = 'NEW RULE:'; ruleTextEl.textContent = r.text;
     ruleFill.parentNode.style.display = r.dur ? '' : 'none';
     ruleFill.style.width = '100%';
     ruleEl.hidden = false;
@@ -1324,6 +1618,8 @@
   }
   function setBall(s) { BALL_R = BALL0 * s; ball.scale.setScalar(s); ball.position.y = BALL_R; }
   function chatter(dt) {
+    if (dog.state === 'gone' && (dogT -= dt) <= 0 && !rule.id) dogSpawn();   // never while a rule card is up: it waits at the back door
+    if (!teaOn && playT >= TEA_T) callTea();
     if (!rule.id) { if ((ruleT -= dt) <= 0) startRule(); }
     else if (rule.dur) {
       rule.t -= dt;
@@ -1351,7 +1647,7 @@
     btn.focus();
   }
 
-  function begin() { ruleT = rnd(20, 35); idleT = rnd(8, 14); sayCd = 0; phase = 'play'; }
+  function begin() { ruleT = rnd(20, 35); idleT = rnd(8, 14); dogT = rnd(45, 75); playT = 0; sayCd = 0; phase = 'play'; }
   function restart() { score.red = score.blue = 0; showScore(); kickOff(true); begin(); }
 
   function newGame() {
@@ -1367,18 +1663,20 @@
   }
 
   function goal(team) {
-    const pts = is('double') ? 2 : 1;
-    if (is('nextwins')) decided = team;
-    if (is('double') || is('nextwins')) endRule(false);   // rules with no timer last until the next goal
+    const pts = is('double') ? 2 : 1, byDog = dog.has;   // the ball was in Biscuit's mouth: it counts for whoever was attacking that goal
+    dogDrop();
+    if (is('nextwins') || teaOn) decided = team;
+    teaEnd = teaOn; teaOn = false;
+    if (is('double') || is('nextwins') || is('tea')) endRule(false);   // rules with no timer last until the next goal
     score[team] += pts;
     scorer = team; shotChk = 0;
     showScore();
     players.forEach(p => { drop(p); p.target = null; });
     phase = 'goal';
     pauseT = 1.6;
-    banner.innerHTML = `Goal!<small>${TEAMS[team].name} scores${pts > 1 ? ' double!' : decided ? ' and wins!' : ''}</small>`;
+    banner.innerHTML = `Goal!<small${byDog ? ' style="font-size:21px"' : ''}>${byDog ? `Biscuit scored for ${team === 'red' ? 'you' : 'the kid'}${decided ? ' and wins' : ''}!` : `${TEAMS[team].name} scores${pts > 1 ? ' double!' : decided ? ' and wins!' : ''}`}</small>`;
     banner.hidden = false;
-    say(team === 'blue' ? 'kidScores' : 'redScores', decided === 'red' ? '...fine, it counts.' : undefined);
+    say(byDog ? (team === 'blue' ? 'dogKid' : 'dogRed') : team === 'blue' ? 'kidScores' : 'redScores', decided === 'red' && !byDog ? '...fine, it counts.' : undefined);
     const [red, blue] = players, bp = blue.mesh.position;
     if (team === 'blue') {   // the kid jigs or runs about with its arms out; the grown-up holds his head
       pose(red, 'hands', 1.5);
@@ -1395,7 +1693,8 @@
     banner.hidden = true;
     const w = decided || (score.red >= WIN ? 'red' : score.blue >= WIN ? 'blue' : null);
     decided = null;
-    if (w) return overlay(w === 'red' ? 'You win!' : 'The kid wins!', `${w === 'red' ? 'Nice one. Same again?' : 'Cheeky. Fancy a rematch?'}<br><span class="kidsays">${pick(SAY[w === 'red' ? 'kidLoses' : 'kidWins'].lines)}</span>`, 'Play again', restart);
+    const tea = teaEnd; teaEnd = false;
+    if (w) return overlay(w === 'red' ? 'You win!' : 'The kid wins!', `${tea ? 'Tea time! ' : ''}${w === 'red' ? 'Nice one. Same again?' : 'Cheeky. Fancy a rematch?'}<br><span class="kidsays">${pick(SAY[tea ? (w === 'red' ? 'teaLoses' : 'teaWins') : (w === 'red' ? 'kidLoses' : 'kidWins')].lines)}</span>`, 'Play again', restart);
     kickOff(false);
     phase = 'play';
   }
@@ -1464,6 +1763,7 @@
   canvas.addEventListener('pointermove', e => {
     if (!gesture || e.pointerId !== gesture.id || !pointerToGround(e)) return;
     if (Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy) > TAP_PX) gesture.moved = true;
+    if (phase === 'play' && !players[0].target) players[0].target = { hold: true };   // still holding after a goal or a stoppage
     if (players[0].target) { players[0].target.x = hit.x; players[0].target.z = hit.z; }
   });
 
@@ -1492,7 +1792,9 @@
     if (phase === 'overlay') return;
     T += dt;
     if (phase === 'goal' && (pauseT -= dt) <= 0) afterGoal();
-    if (phase === 'play') { kid.update(dt); chatter(dt); }
+    if (phase === 'play') { playT += dt; fenceCd -= dt; kid.update(dt); chatter(dt); }
+    if (phase === 'fence') fenceStep(dt);
+    else dogAI(dt);
     if (phase === 'goal' && kid.celeb) { const c = kid.celeb; c.a += dt * 2.6; players[1].target = fixTarget(c.x + Math.cos(c.a) * 3, c.z + Math.sin(c.a) * 3, PLAYER_R); }   // aeroplane lap
     const n = Math.ceil(dt / STEP);
     for (let i = 0; i < n; i++) step(dt / n);
@@ -1503,11 +1805,13 @@
     const dt = Math.min(clock.getDelta(), 0.05);
     frame(dt);
     players.forEach(p => animate(p, dt));
+    animateDog(dt);
     updateGrab();
     placeBubble();
     const t = players[0].target;
     marker.visible = !!t && phase === 'play';
     if (t) marker.position.set(t.x, 0.04, t.z);
+    ring.visible = !fence || fence.t >= 1.9;   // not while the ball is over the fence
     ring.position.x = ball.position.x;
     ring.position.z = ball.position.z;
     const pulse = reduceMotion ? 1 : 1 + 0.12 * Math.sin(clock.elapsedTime * 4);
