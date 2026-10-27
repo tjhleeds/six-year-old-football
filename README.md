@@ -32,6 +32,18 @@ A sunny 24 x 46 m back garden, long and thin so it fills a portrait phone. No pi
 
 It chases the ball, dribbles at your net and shoots when the mouth is open. It reacts a moment late, misses sometimes and runs a bit slower than you. Now and then it also drags its own net out of the way of a shot, puts nets back, or gets cheeky: it hides your net at a hand-made spot (mouth against the shed wall, the tree, the flower bed, the paddling pool or a fence) or pushes it over the ball. It steers round the clutter, and if it gets wedged it drops what it's doing and re-plans.
 
+## The kid talks, and makes up rules
+
+- **Chatter**: the kid (only the kid) speaks in a comic speech bubble that follows it round the garden: cheering its goals, moaning when you score ("That doesn't count!"), crowing when it moves a net ("Your goal's going on holiday!"), crying foul when bumped, blaming the wind for a miss, announcing "Ball's in the pond!" when the ball is fetched, and the odd "Daddy, watch this!". Bubbles last under two seconds, one at a time, with a cooldown and a random chance per event. All the lines live in the `SAY` object in `index.html`, so they are easy to edit.
+- **Mood**: two or more goals behind it sulks (more "Not fair!", more cheeky net moves); two or more ahead it gets cocky (more boasts, and a little jig when it scores). It plays at about the same level either way.
+- **Made-up rules**: about every 30-45 s of play (the first after 20-35 s) the kid announces a rule in a bubble and a yellow card under the score ("NEW RULE: ..."), with a draining bar for timed ones. Only one at a time, and every rule applies to both players:
+  - **Next goal is DOUBLE**: the next goal scores 2, even past 5. Ends at the next goal.
+  - **Next goal WINS**: only when the kid is 2+ behind and you have 3+. Whoever scores next wins the match, so the kid can talk itself out of a match it was losing anyway.
+  - **Hands off the nets** (15 s): nobody can grab a goal (the button greys out) and the kid stops hauling.
+  - **Kid's in goal** (12 s): it stands in front of its own net, shuffles after the ball, bats it away and sometimes lunges the wrong way. It doesn't attack. Try shooting at the corners, or move its net.
+  - **Giant ball** (15 s): the ball is 1.6 times bigger (twice would not fit through the goal mouth) and rolls only about half as far.
+- When a timed rule runs out the kid says so ("OK that rule's finished."). At the end of a match it has a last word ("Best of seven?!" or "I WIN! I WIN!").
+
 ## Notes
 
 - Built with [three.js](https://threejs.org/) r128, loaded from cdnjs.
