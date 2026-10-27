@@ -7,9 +7,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;800&display=swap">
 <style>
-  /* Layout: full-bleed 3D stage with a thin floating HUD (score + new game), a big thumb-reachable Grab/Drop button and full-screen prompts. Single deliberate floodlit-night look. */
+  /* Layout: full-bleed 3D stage with a thin floating HUD (score + new game), a big thumb-reachable Grab/Drop button and full-screen prompts. Sunny back-garden look. */
   :root {
-    --surround: #16261d;
+    --surround: #6d9a48;
     --hud-bg: rgba(10, 22, 15, 0.72);
     --hud-fg: #eef3e8;
     --hud-muted: #b7c7b4;
@@ -84,6 +84,12 @@
     position: fixed; left: 0; right: 0; top: 28%; text-align: center; pointer-events: none;
     font-weight: 800; font-size: 60px; letter-spacing: 0.06em; text-transform: uppercase; text-shadow: 0 3px 14px rgba(0, 0, 0, 0.7);
   }
+  .toast {
+    position: fixed; left: 50%; transform: translateX(-50%); top: 15%; max-width: calc(100% - 32px);
+    padding: 8px 16px; border-radius: 20px; background: var(--hud-bg); pointer-events: none;
+    font-weight: 600; font-size: 20px; letter-spacing: 0.04em; text-align: center;
+  }
+  .toast[hidden] { display: none; }
   .banner small { display: block; font-size: 26px; color: var(--accent); }
   .choices { display: flex; flex-direction: column; gap: 12px; width: min(320px, 100%); margin: 0 auto; }
   .choices button { min-height: 56px; font-size: 22px; background: var(--accent); color: var(--accent-ink); }
@@ -94,12 +100,13 @@
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="c" aria-label="3D football pitch. Press and hold to run, tap to kick, and use the Grab goal button to push a goal around."></canvas></div>
+<div id="stage"><canvas id="c" aria-label="3D back garden with a football and two small goals. Press and hold to run, tap to kick, and use the Grab goal button to push a goal around."></canvas></div>
 <header class="hud">
   <div class="brand" id="score" aria-live="polite"></div>
   <button id="newgame" type="button">New game</button>
 </header>
 <div class="banner" id="banner" hidden></div>
+<div class="toast" id="toast" hidden></div>
 <button class="grab" id="grab" type="button" hidden>Grab goal</button>
 <div class="overlay" id="overlay" hidden><div><h1 id="ovTitle"></h1><div class="ovtext" id="ovText"></div><div class="choices" id="ovButtons"></div></div></div>
 
@@ -111,13 +118,27 @@
     return;
   }
 
-  // ---- Pitch dimensions (metres): a garden-sized pitch so everything is big on a phone ----
-  const HL = 20, HW = 13;            // half length / half width of the playing area
-  const GL = HL + 4, GW = HW + 2;    // grass run-off, then the solid boundary board
+  // ---- Garden dimensions (metres): a long, thin back garden so it fills a portrait phone ----
+  const GW = 12, GL = 23;            // fence faces at x = ±GW and z = -GL (top); the low patio wall is at z = +GL (bottom)
+  const HL = 20;                     // z of each goal's mouth at home
+  const PATIO = 12;                  // patio depth beyond the low wall (scenery only)
   const GOAL_HALF = 3, GOAL_H = 2, GOAL_DEPTH = 1.6;
   const POST_R = 0.15;               // thick posts so they read on a phone
   const BALL_R = 0.8;                // exaggerated so the ball can be seen
+  const BOUNCE = 0.5;                // ball restitution off the fence and garden clutter
+  const TEAM_COL = { red: '#e53935', blue: '#2a6bdc' };
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = THREE.MathUtils.clamp;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const C = hex => new THREE.Color(hex).convertSRGBToLinear();   // r128 reads hex as linear; this keeps colours as typed
+
+  // Solid garden clutter (ball, players and goals can't pass): circles {x, z, r} and boxes {x, z, hx, hz}
+  const OBST = [
+    { x: 8.2, z: -19.5, hx: 2.6, hz: 2.4 },   // shed, top right (1.2 m gaps to both fences: too tight for a ball)
+    { x: -8, z: 8, r: 0.6 },                  // tree trunk, left
+    { x: 11, z: 9, hx: 1, hz: 4 },            // flower bed along the right fence
+    { x: -7.5, z: -8, r: 2.2 },               // paddling pool, upper left
+  ];
 
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -127,89 +148,255 @@
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#16261d');
+  scene.background = new THREE.Color('#a9d8f5');
 
   const camera = new THREE.PerspectiveCamera(40, 1, 1, 1000);
 
-  // ---- Lights ----
-  scene.add(new THREE.HemisphereLight('#e4f0ff', '#2a4a2a', 0.75));
-  const sun = new THREE.DirectionalLight('#fff4e0', 0.85);
+  // ---- Lights: a sunny afternoon ----
+  scene.add(new THREE.HemisphereLight('#dff0ff', '#6a8a45', 0.6));
+  const sun = new THREE.DirectionalLight('#fff0cf', 0.8);
   sun.position.set(-30, 70, 35);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, near: 1, far: 200 });
   sun.shadow.bias = -0.0005;
+  sun.shadow.radius = 3;
   scene.add(sun);
 
-  // ---- Pitch texture (stripes + markings drawn in metres) ----
-  function makePitchTexture() {
-    const S = 2048;
+  function canvasTex(w, h, draw, repeat) {
     const cv = document.createElement('canvas');
-    cv.width = cv.height = S;
-    const g = cv.getContext('2d');
-    // Map world metres to canvas: x -> x, z -> y (non-uniform scale keeps world proportions exact)
-    g.setTransform(S / (2 * GW), 0, 0, S / (2 * GL), S / 2, S / 2);
-
-    // Mowing stripes: 10 across the pitch length, continuing into the run-off
-    const sw = (2 * HL) / 10;
-    for (let k = Math.floor(-GL / sw); k <= Math.ceil(GL / sw); k++) {
-      g.fillStyle = (k & 1) ? '#3f8a3a' : '#47993f';
-      g.fillRect(-GW, k * sw, 2 * GW, sw + 0.01);
-    }
-    // Grass grain
-    for (let i = 0; i < 16000; i++) {
-      const x = (Math.random() * 2 - 1) * GW, z = (Math.random() * 2 - 1) * GL;
-      g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.035)';
-      g.fillRect(x, z, 0.15, 0.15);
-    }
-    // Slightly darker run-off outside the lines
-    g.fillStyle = 'rgba(0,20,0,0.12)';
-    g.beginPath();
-    g.rect(-GW, -GL, 2 * GW, 2 * GL);
-    g.rect(-HW, -HL, 2 * HW, 2 * HL);
-    g.fill('evenodd');
-
-    // Markings
-    g.strokeStyle = '#f4f7f0';
-    g.fillStyle = '#f4f7f0';
-    g.lineWidth = 0.15;
-    g.strokeRect(-HW, -HL, 2 * HW, 2 * HL);            // touchlines + goal lines
-    g.beginPath(); g.moveTo(-HW, 0); g.lineTo(HW, 0); g.stroke();   // halfway line
-    g.beginPath(); g.arc(0, 0, 4, 0, Math.PI * 2); g.stroke();      // centre circle
-    spot(0, 0);
-
-    function spot(x, z) { g.beginPath(); g.arc(x, z, 0.2, 0, Math.PI * 2); g.fill(); }
-
+    cv.width = w; cv.height = h;
+    draw(cv.getContext('2d'), w, h);
     const tex = new THREE.CanvasTexture(cv);
     tex.encoding = THREE.sRGBEncoding;
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     return tex;
   }
 
-  const pitch = new THREE.Mesh(
-    new THREE.PlaneGeometry(2 * GW, 2 * GL),
-    new THREE.MeshLambertMaterial({ map: makePitchTexture() })
-  );
-  pitch.rotation.x = -Math.PI / 2;
-  pitch.receiveShadow = true;
-  scene.add(pitch);
+  // ---- Lawn texture, drawn in metres: uneven mowing stripes, blotches, bald patches. No markings. ----
+  function makeLawnTexture() {
+    return canvasTex(1024, 2048, (g, W, H) => {
+      g.setTransform(W / (2 * GW), 0, 0, H / (2 * GL), W / 2, H / 2);
+      g.fillStyle = '#4c9640';
+      g.fillRect(-GW, -GL, 2 * GW, 2 * GL);
+      // Stripes of random width with wobbly edges, a slightly different green each
+      const edge = (z, ph, x) => z + 0.3 * Math.sin(x * 0.35 + ph) + 0.15 * Math.sin(x * 1.3 + ph * 2);
+      let z = -GL - 1, ph = rnd(0, 6), k = 0;
+      while (z < GL + 1) {
+        const w = rnd(2.6, 4.4), ph2 = rnd(0, 6);
+        g.fillStyle = (k++ & 1) ? `hsl(104, 42%, ${rnd(34, 37)}%)` : `hsl(98, 46%, ${rnd(41, 45)}%)`;
+        g.beginPath();
+        for (let x = -GW; x <= GW; x++) g.lineTo(x, edge(z, ph, x));
+        for (let x = GW; x >= -GW; x--) g.lineTo(x, edge(z + w, ph2, x));
+        g.fill();
+        z += w; ph = ph2;
+      }
+      // Soft blotches (sun-bleached and shady)
+      for (let i = 0; i < 160; i++) {
+        const x = rnd(-GW, GW), y = rnd(-GL, GL), r = rnd(0.8, 3), c = Math.random() < 0.5 ? '255,255,120' : '0,40,0';
+        const gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, `rgba(${c},${rnd(0.04, 0.1)})`); gr.addColorStop(1, `rgba(${c},0)`);
+        g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      // Worn bald patches: in front of both goals, the middle, and under the tree
+      function bald(cx, cz, rx, rz) {
+        for (let i = 0; i < 10; i++) {
+          g.save();
+          g.translate(cx + rnd(-0.5, 0.5) * rx, cz + rnd(-0.5, 0.5) * rz);
+          g.scale(rx * rnd(0.5, 0.85), rz * rnd(0.5, 0.85));
+          const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+          gr.addColorStop(0, 'rgba(158,124,74,0.95)'); gr.addColorStop(0.6, 'rgba(146,118,70,0.7)'); gr.addColorStop(1, 'rgba(146,118,70,0)');
+          g.fillStyle = gr; g.fillRect(-1, -1, 2, 2);
+          g.restore();
+        }
+        for (let i = 0; i < 220; i++) {
+          const a = rnd(0, 6.3), d = Math.sqrt(Math.random());
+          g.fillStyle = Math.random() < 0.6 ? 'rgba(100,76,44,0.4)' : 'rgba(80,140,56,0.55)';
+          g.fillRect(cx + Math.cos(a) * d * rx, cz + Math.sin(a) * d * rz, 0.09, 0.09);
+        }
+      }
+      bald(0, HL - 3.5, 3.2, 2.2); bald(0, -(HL - 3.5), 3.2, 2.2); bald(0.6, 0.3, 2.6, 1.8); bald(-8, 8.5, 1.9, 1.5);
+      // Grass grain
+      for (let i = 0; i < 30000; i++) {
+        g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.045)';
+        g.fillRect(rnd(-GW, GW), rnd(-GL, GL), 0.06, 0.22);
+      }
+      // Shady uncut edge along the fences and the wall
+      [[-GW, 0, 1, 0], [GW, 0, -1, 0], [0, -GL, 0, 1], [0, GL, 0, -1]].forEach(([x, z, nx, nz]) => {
+        const gr = g.createLinearGradient(x, z, x + nx * 0.9, z + nz * 0.9);
+        gr.addColorStop(0, 'rgba(15,45,10,0.4)'); gr.addColorStop(1, 'rgba(15,45,10,0)');
+        g.fillStyle = gr; g.fillRect(-GW, -GL, 2 * GW, 2 * GL);
+      });
+    });
+  }
 
-  const surround = new THREE.Mesh(
-    new THREE.PlaneGeometry(900, 900),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#16261d').convertSRGBToLinear() })  // match the clear colour
-  );
-  surround.rotation.x = -Math.PI / 2;
-  surround.position.y = -0.03;
-  scene.add(surround);
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(2 * GW, 2 * GL), new THREE.MeshLambertMaterial({ map: makeLawnTexture() }));
+  lawn.rotation.x = -Math.PI / 2;
+  lawn.receiveShadow = true;
+  scene.add(lawn);
 
-  // Solid boundary board: the ball bounces off it, players and goals stay inside it
-  const boardMat = new THREE.MeshStandardMaterial({ color: '#d6dccb', roughness: 0.8 });
-  [[0, -GL - 0.3, 2 * GW + 1.2, 0.6], [0, GL + 0.3, 2 * GW + 1.2, 0.6], [-GW - 0.3, 0, 0.6, 2 * GL], [GW + 0.3, 0, 0.6, 2 * GL]].forEach(([x, z, w, d]) => {
-    const board = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), boardMat);
-    board.position.set(x, 0.5, z);
-    board.receiveShadow = true;
-    scene.add(board);
+  // The neighbours' lawn and hedges beyond the fence
+  const verge = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshLambertMaterial({ color: C('#6d9a48') }));
+  verge.rotation.x = -Math.PI / 2;
+  verge.position.y = -0.03;
+  scene.add(verge);
+  const hedgeMat = new THREE.MeshLambertMaterial({ color: C('#2f6b32') });
+  [[0, -GL - 2.2, 2 * GW + 8, 1.6], [-GW - 2.2, 12, 1.6, 2 * GL + 2 * PATIO], [GW + 2.2, 12, 1.6, 2 * GL + 2 * PATIO]].forEach(([x, z, w, d]) => {
+    const hedge = new THREE.Mesh(new THREE.BoxGeometry(w, 2.6, d), hedgeMat);
+    hedge.position.set(x, 1.3, z);
+    scene.add(hedge);
   });
+
+  // ---- Fence: slatted panels and posts along both sides and the far end ----
+  const FENCE_H = 1.5, FENCE_Z0 = -GL - 0.2, FENCE_Z1 = GL + PATIO + 0.2;
+  const fenceTex = canvasTex(256, 256, (g, S) => {
+    const n = 12, w = S / n;   // twelve slats per 2 m panel
+    for (let i = 0; i < n; i++) {
+      g.fillStyle = `hsl(${rnd(24, 31)}, 46%, ${rnd(33, 43)}%)`;
+      g.fillRect(i * w, 0, w, S);
+      for (let j = 0; j < 5; j++) { g.fillStyle = 'rgba(60,30,10,0.22)'; g.fillRect(i * w + rnd(2, w - 3), 0, 1, S); }
+      g.fillStyle = 'rgba(30,15,5,0.65)'; g.fillRect(i * w, 0, 2, S);
+    }
+    g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(0, S * 0.14, S, 5); g.fillRect(0, S * 0.8, S, 5);   // rails behind the slats
+  }, true);
+  const woodMat = new THREE.MeshLambertMaterial({ color: C('#7a4f2d') });
+  function panel(x, z, w, d, faceMats) {   // slatted faces: [+x, -x] for a run along z, [+z, -z] for a run along x
+    const long = Math.max(w, d), t = fenceTex.clone();
+    t.needsUpdate = true; t.repeat.set(long / 2, 1);
+    const face = new THREE.MeshLambertMaterial({ map: t });
+    const mats = [woodMat, woodMat, woodMat, woodMat, woodMat, woodMat];
+    faceMats.forEach(i => { mats[i] = face; });
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, FENCE_H, d), mats);
+    m.position.set(x, FENCE_H / 2, z);
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+  }
+  const FT = 0.16;
+  [-1, 1].forEach(sx => panel(sx * (GW + FT / 2), (FENCE_Z0 + FENCE_Z1) / 2, FT, FENCE_Z1 - FENCE_Z0, [0, 1]));
+  panel(0, -GL - FT / 2, 2 * GW + 2 * FT, FT, [4, 5]);
+  const postPos = [];
+  for (let z = FENCE_Z0 + 0.2; z <= FENCE_Z1; z += 2) [-1, 1].forEach(sx => postPos.push([sx * (GW + 0.1), z]));
+  for (let x = -GW; x <= GW + 0.01; x += 2) postPos.push([x, -GL - 0.1]);
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, FENCE_H + 0.3, 0.3), woodMat, postPos.length);
+  const pm = new THREE.Matrix4();
+  postPos.forEach(([x, z], i) => posts.setMatrixAt(i, pm.makeTranslation(x, (FENCE_H + 0.3) / 2, z)));
+  posts.castShadow = true;
+  scene.add(posts);
+
+  // ---- Patio: a low garden wall at the near end, paving slabs, and the back of the house ----
+  const wallMat = new THREE.MeshLambertMaterial({ color: C('#b4694a') });
+  const stoneMat = new THREE.MeshLambertMaterial({ color: C('#cfc8b8') });
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(2 * GW + 0.4, 0.5, 0.5), wallMat);
+  wall.position.set(0, 0.25, GL + 0.25);
+  wall.castShadow = wall.receiveShadow = true;
+  scene.add(wall);
+  const coping = new THREE.Mesh(new THREE.BoxGeometry(2 * GW + 0.4, 0.08, 0.62), stoneMat);
+  coping.position.set(0, 0.54, GL + 0.25);
+  scene.add(coping);
+  const slabTex = canvasTex(256, 256, (g, S) => {
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      g.fillStyle = `hsl(${rnd(28, 40)}, ${rnd(8, 14)}%, ${rnd(62, 72)}%)`;
+      g.fillRect(i * S / 2, j * S / 2, S / 2, S / 2);
+      for (let k = 0; k < 120; k++) { g.fillStyle = 'rgba(80,70,60,0.12)'; g.fillRect(i * S / 2 + rnd(0, S / 2), j * S / 2 + rnd(0, S / 2), 2, 2); }
+    }
+    g.fillStyle = 'rgba(70,62,54,0.8)';
+    g.fillRect(0, 0, S, 3); g.fillRect(0, S / 2 - 1, S, 3); g.fillRect(0, 0, 3, S); g.fillRect(S / 2 - 1, 0, 3, S);
+  }, true);
+  slabTex.repeat.set(2 * GW / 3, PATIO / 3);
+  const patio = new THREE.Mesh(new THREE.PlaneGeometry(2 * GW, PATIO), new THREE.MeshLambertMaterial({ map: slabTex }));
+  patio.rotation.x = -Math.PI / 2;
+  patio.position.set(0, 0.01, GL + 0.5 + PATIO / 2);
+  patio.receiveShadow = true;
+  scene.add(patio);
+  const HZ = GL + 0.5 + PATIO;   // the house's back wall
+  const house = new THREE.Mesh(new THREE.BoxGeometry(2 * GW + 0.4, 6, 0.6), new THREE.MeshLambertMaterial({ color: C('#d29a72') }));
+  house.position.set(0, 3, HZ + 0.3);
+  scene.add(house);
+  [[0, 1.5, 1.8, 3, '#2f6f6a'], [-7, 2.6, 3, 1.8, '#a9d6ec'], [7, 2.6, 3, 1.8, '#a9d6ec']].forEach(([x, y, w, h, col]) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), new THREE.MeshLambertMaterial({ color: C(col) }));
+    m.position.set(x, y, HZ - 0.02);
+    scene.add(m);
+  });
+  const backStep = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.3, 1.1), stoneMat);   // the back step
+  backStep.position.set(0, 0.15, HZ - 0.55);
+  backStep.castShadow = true;
+  scene.add(backStep);
+  [[-8.5, GL + 2.5], [9, GL + 3.5]].forEach(([x, z]) => {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.5, 0.9, 14), new THREE.MeshLambertMaterial({ color: C('#c0643a') }));
+    pot.position.set(x, 0.45, z); pot.castShadow = true; scene.add(pot);
+    const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 1), new THREE.MeshStandardMaterial({ color: C('#3c8a3a'), roughness: 1, flatShading: true }));
+    bush.position.set(x, 1.3, z); bush.castShadow = true; scene.add(bush);
+  });
+
+  // ---- Garden clutter ----
+  // Shed (top right): green walls, a door, and a sloping felt roof with a little overhang
+  {
+    const o = OBST[0], shed = new THREE.Group();
+    shed.position.set(o.x, 0, o.z);
+    const mesh = (geo, col, x, y, z) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: C(col) })); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; shed.add(m); return m; };
+    mesh(new THREE.BoxGeometry(2 * o.hx - 0.6, 2.5, 2 * o.hz - 0.6), '#5f8f6d', 0, 1.25, 0);
+    const roof = mesh(new THREE.BoxGeometry(2 * o.hx, 0.14, 2 * o.hz), '#3d4247', 0, 2.75, 0);
+    roof.rotation.x = 0.14;   // higher at the back
+    mesh(new THREE.BoxGeometry(1.4, 1.9, 0.08), '#8a5a34', -0.5, 0.95, o.hz - 0.3 + 0.04);
+    mesh(new THREE.BoxGeometry(0.12, 0.12, 0.1), '#e8d9a0', -0.05, 1, o.hz - 0.3 + 0.1);
+    mesh(new THREE.BoxGeometry(0.08, 0.9, 1.3), '#bfe3f2', -(o.hx - 0.3) - 0.04, 1.5, 0);
+    scene.add(shed);
+  }
+  // Tree: round trunk (collides) and a small see-through canopy so it hides little of the lawn
+  {
+    const o = OBST[1], tree = new THREE.Group();
+    tree.position.set(o.x, 0, o.z);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 0.8, o.r, 4, 12), new THREE.MeshLambertMaterial({ color: C('#6b4a2b') }));
+    trunk.position.y = 2; trunk.castShadow = true;
+    tree.add(trunk);
+    const leaf = new THREE.MeshStandardMaterial({ color: C('#3f9a3a'), roughness: 1, transparent: true, opacity: 0.5, depthWrite: false, flatShading: true });
+    [[0, 5.2, 0, 2.2], [1.3, 4.6, 0.6, 1.6], [-1.1, 4.8, -0.6, 1.5]].forEach(([x, y, z, r]) => {
+      const c = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leaf);
+      c.position.set(x, y, z); c.castShadow = true;
+      tree.add(c);
+    });
+    scene.add(tree);
+  }
+  // Flower bed along the right fence: timber border, soil and blooms
+  {
+    const o = OBST[2], bed = new THREE.Group();
+    bed.position.set(o.x, 0, o.z);
+    const wood = new THREE.MeshLambertMaterial({ color: C('#8a5a34') });
+    [[0, -o.hz + 0.12, 2 * o.hx, 0.24], [0, o.hz - 0.12, 2 * o.hx, 0.24], [-o.hx + 0.12, 0, 0.24, 2 * o.hz], [o.hx - 0.12, 0, 0.24, 2 * o.hz]].forEach(([x, z, w, d]) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.45, d), wood);
+      b.position.set(x, 0.225, z); b.castShadow = b.receiveShadow = true; bed.add(b);
+    });
+    const soil = new THREE.Mesh(new THREE.PlaneGeometry(2 * o.hx - 0.4, 2 * o.hz - 0.4), new THREE.MeshLambertMaterial({ map: canvasTex(128, 512, (g, w, h) => {
+      g.fillStyle = '#4a3220'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 90; i++) {
+        const x = rnd(8, w - 8), y = rnd(8, h - 8);
+        g.fillStyle = '#2f7a35'; g.beginPath(); g.arc(x, y, rnd(7, 12), 0, 6.3); g.fill();
+        g.fillStyle = ['#f2b8d0', '#ffd23f', '#ffffff', '#c9a0f0', '#ff8a5c'][i % 5]; g.beginPath(); g.arc(x, y, rnd(3, 6), 0, 6.3); g.fill();
+      }
+    }) }));
+    soil.rotation.x = -Math.PI / 2; soil.position.y = 0.4; soil.receiveShadow = true;
+    bed.add(soil);
+    scene.add(bed);
+  }
+  // Paddling pool (upper left): blue wall, yellow rim, water, and a duck
+  {
+    const o = OBST[3], pool = new THREE.Group();
+    pool.position.set(o.x, 0, o.z);
+    const wallM = new THREE.Mesh(new THREE.CylinderGeometry(o.r, o.r - 0.1, 0.5, 40, 1, true), new THREE.MeshLambertMaterial({ color: C('#2e8fe0'), side: THREE.DoubleSide }));
+    wallM.position.y = 0.25; wallM.castShadow = true;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(o.r - 0.05, 0.14, 8, 40), new THREE.MeshLambertMaterial({ color: C('#ffd23f') }));
+    rim.rotation.x = Math.PI / 2; rim.position.y = 0.5; rim.castShadow = true;
+    const water = new THREE.Mesh(new THREE.CircleGeometry(o.r - 0.1, 40), new THREE.MeshStandardMaterial({ color: C('#7fd6f2'), roughness: 0.15, transparent: true, opacity: 0.9 }));
+    water.rotation.x = -Math.PI / 2; water.position.y = 0.32;
+    const duck = new THREE.Group(), yellow = new THREE.MeshLambertMaterial({ color: C('#ffd23f') });
+    duck.add(new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), yellow));
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), yellow); head.position.set(0.25, 0.3, 0); duck.add(head);
+    const beak = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.12), new THREE.MeshLambertMaterial({ color: C('#ff8a2a') })); beak.position.set(0.45, 0.28, 0); duck.add(beak);
+    duck.position.set(0.5, 0.45, 0.4);
+    pool.add(wallM, rim, water, duck);
+    scene.add(pool);
+  }
 
   // ---- Goals ----
   function makeNetTexture() {
@@ -227,7 +414,6 @@
   const netMat = new THREE.MeshBasicMaterial({
     map: makeNetTexture(), transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false
   });
-  const frameMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35, metalness: 0.1 });
   const stanchionMat = new THREE.MeshStandardMaterial({ color: '#9aa39c', roughness: 0.6 });
 
   function netPlane(w, h, cell) {
@@ -246,6 +432,7 @@
   function makeGoal(owner, z, rot) {
     // Built facing +z (net behind the line), then centred on its footprint so it turns in place
     const goal = new THREE.Group();
+    const frameMat = new THREE.MeshStandardMaterial({ color: C(TEAM_COL[owner]), roughness: 0.35, metalness: 0.1 });
     const px = GOAL_HALF + POST_R;
     [-px, px].forEach(x => {
       const post = bar(POST_R, GOAL_H + POST_R, frameMat);
@@ -291,19 +478,6 @@
   }
   // Red's goal is at +z, Blue's at -z
   const goals = [makeGoal('red', HL - MOUTH, 0), makeGoal('blue', -HL + MOUTH, Math.PI)];
-
-  // ---- Corner flags ----
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.5 });
-  const flagMat = new THREE.MeshStandardMaterial({ color: '#f5c518', roughness: 0.7, side: THREE.DoubleSide });
-  [[-HW, -HL], [HW, -HL], [-HW, HL], [HW, HL]].forEach(([x, z]) => {
-    const pole = bar(0.07, 1.8, poleMat);
-    pole.position.set(x, 0.9, z);
-    scene.add(pole);
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), flagMat);
-    flag.position.set(x + (x > 0 ? -0.35 : 0.35), 1.55, z);
-    flag.castShadow = true;
-    scene.add(flag);
-  });
 
   // ---- Ball: icosphere with black pentagon patches ----
   function makeBall() {
@@ -366,9 +540,13 @@
   ring.position.y = 0.03;
   scene.add(ring);
 
-  // ---- Camera framing: fit the whole grass area on any screen ----
+  // ---- Camera framing: fit the whole lawn (fence tops at the far end, the low wall at the near end) on any screen ----
   const fitPoints = [];
-  [-1, 1].forEach(sx => [-1, 1].forEach(sz => fitPoints.push(new THREE.Vector3(sx * (GW + 0.6), 1, sz * (GL + 0.6)))));
+  [-1, 1].forEach(sx => {
+    fitPoints.push(new THREE.Vector3(sx * (GW + 0.3), FENCE_H, -GL - 0.2));
+    fitPoints.push(new THREE.Vector3(sx * (GW + 0.3), FENCE_H, GL * 0.5));
+    fitPoints.push(new THREE.Vector3(sx * (GW + 0.2), 0.6, GL + 0.5));
+  });
   const tmp = new THREE.Vector3();
 
   function fitCamera() {
@@ -435,19 +613,18 @@
   const KICK_RANGE = 2.5, KICK_CD = 0.35, GRAB_R = 5;         // max gap to the ball for a kick (m); max distance to a goal's centre to grab it
   const TAP_MS = 250, TAP_PX = 14, WIN = 5;
   const STOP = 0.3, STEP = 1 / 120;
-  const clamp = THREE.MathUtils.clamp;
-  const rnd = (a, b) => a + Math.random() * (b - a);
   const TEAMS = {
-    red: { name: 'Red', color: '#d32f2f', kickoff: 6 },       // own half +z, scores in Blue's goal
-    blue: { name: 'Blue', color: '#1e5bc6', kickoff: -6 },    // own half -z, scores in Red's goal
+    red: { name: 'Red', color: TEAM_COL.red, kickoff: 6 },    // own half +z, scores in Blue's goal
+    blue: { name: 'Blue', color: TEAM_COL.blue, kickoff: -6 },   // own half -z, scores in Red's goal
   };
 
   const ballV = { x: 0, z: 0 };
   const players = ['red', 'blue'].map(team => {
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(PLAYER_R, PLAYER_R, PLAYER_H, 32),
-      new THREE.MeshStandardMaterial({ color: TEAMS[team].color, roughness: 0.5 })
-    );
+    const geo = new THREE.CylinderGeometry(PLAYER_R, PLAYER_R, PLAYER_H, 32);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: C(TEAMS[team].color), roughness: 0.5 }));
+    const outline = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.BackSide }));   // light rim so they stand out on the lawn
+    outline.scale.set(1.12, 1.06, 1.12);
+    mesh.add(outline);
     mesh.castShadow = true;
     scene.add(mesh);
     return { mesh, team, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : KID_RUN };
@@ -500,6 +677,53 @@
 
   function inBounds(pos, r) { pos.x = clamp(pos.x, -GW + r, GW - r); pos.z = clamp(pos.z, -GL + r, GL - r); }
 
+  // Circle (x, z, r) against an obstacle: the way out {nx, nz, pen}, or null if clear
+  function overlap(o, x, z, r) {
+    if (o.r) {
+      const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz);
+      return d >= o.r + r ? null : d ? { nx: dx / d, nz: dz / d, pen: o.r + r - d } : { nx: 1, nz: 0, pen: o.r + r };
+    }
+    const dx = x - clamp(x, o.x - o.hx, o.x + o.hx), dz = z - clamp(z, o.z - o.hz, o.z + o.hz), d = Math.hypot(dx, dz);
+    if (d >= r) return null;
+    if (d) return { nx: dx / d, nz: dz / d, pen: r - d };
+    const l = x - o.x + o.hx, rt = o.x + o.hx - x, t = z - o.z + o.hz, b = o.z + o.hz - z, m = Math.min(l, rt, t, b);   // centre inside the box: leave by the nearest face
+    return m === l ? { nx: -1, nz: 0, pen: m + r } : m === rt ? { nx: 1, nz: 0, pen: m + r } : m === t ? { nx: 0, nz: -1, pen: m + r } : { nx: 0, nz: 1, pen: m + r };
+  }
+  // Distance from a point to an obstacle's surface (0 inside a box, negative inside a circle)
+  const sd = (o, x, z) => o.r ? Math.hypot(x - o.x, z - o.z) - o.r : Math.hypot(Math.max(Math.abs(x - o.x) - o.hx, 0), Math.max(Math.abs(z - o.z) - o.hz, 0));
+  // Free space around a point, counting the fence; <= 0 means it is inside something
+  const clear = (x, z) => Math.min(GW - Math.abs(x), GL - Math.abs(z), ...OBST.map(o => sd(o, x, z)));
+
+  // Push a player out of the garden clutter and take off the speed they had into it
+  function keepOut(pos, r, v) {
+    for (const o of OBST) {
+      const h = overlap(o, pos.x, pos.z, r);
+      if (!h) continue;
+      pos.x += h.nx * h.pen; pos.z += h.nz * h.pen;
+      const vn = v.x * h.nx + v.z * h.nz;
+      if (vn < 0) { v.x -= vn * h.nx; v.z -= vn * h.nz; }
+    }
+  }
+
+  // A goal's footprint as a grid of small circles (world coords), so it can be tested and pushed against round and boxy clutter alike
+  const GP_R = 0.5, GOAL_GRID = [];
+  for (let x = -2.7; x < 2.8; x += 0.6) for (const z of [-0.45, 0, 0.45]) GOAL_GRID.push([x, z]);
+  function goalPts(x, z, rot) {
+    const c = Math.cos(rot), s = Math.sin(rot);
+    return GOAL_GRID.map(([lx, lz]) => [x + lx * c + lz * s, z - lx * s + lz * c]);
+  }
+  function pushGoal(g) {   // returns how far the clutter moved it
+    const gp = g.mesh.position, pts = goalPts(gp.x, gp.z, g.mesh.rotation.y), m = { x: 0, z: 0 };
+    for (let pass = 0; pass < 2; pass++) for (const [px, pz] of pts) for (const o of OBST) {
+      const h = overlap(o, px + m.x, pz + m.z, GP_R);
+      if (h) { m.x += h.nx * h.pen; m.z += h.nz * h.pen; }
+    }
+    gp.x += m.x; gp.z += m.z;
+    return m;
+  }
+  // Would a goal parked at {x, z, rot} sit wholly on the lawn, clear of the clutter?
+  const fits = sp => goalPts(sp.x, sp.z, sp.rot).every(([x, z]) => Math.abs(x) + GP_R <= GW + 1e-6 && Math.abs(z) + GP_R <= GL + 1e-6 && OBST.every(o => { const h = overlap(o, x, z, GP_R); return !h || h.pen < 0.02; }));
+
   // Keep a goal's whole (rotated) footprint inside the boundary; returns how far it had to be moved
   function clampGoal(g) {
     const gp = g.mesh.position, c = Math.abs(Math.cos(g.mesh.rotation.y)), s = Math.abs(Math.sin(g.mesh.rotation.y)), d = GOAL_DEPTH / 2 + POST_R;
@@ -519,9 +743,10 @@
     const f = facing(g), k = Math.min(1, 15 * dt);
     gp.x += (pos.x + f.x * CARRY_D - gp.x) * k;
     gp.z += (pos.z + f.z * CARRY_D - gp.z) * k;
-    const back = clampGoal(g);                          // the boundary is in the way: the player is held back by the same amount
-    pos.x += back.x; pos.z += back.z;
+    const back = clampGoal(g), push = pushGoal(g);      // the fence or clutter is in the way: the player is held back by the same amount
+    pos.x += back.x + push.x; pos.z += back.z + push.z;
     inBounds(pos, PLAYER_R);
+    keepOut(pos, PLAYER_R, p.v);
   }
 
   // Players run toward their target (a held finger, a tapped spot, or whatever the kid wants) and stop quickly without one
@@ -541,6 +766,7 @@
     if (am <= a) { v.x = wx; v.z = wz; } else { v.x += ax / am * a; v.z += az / am * a; }
     pos.x += v.x * dt; pos.z += v.z * dt;
     inBounds(pos, PLAYER_R);
+    keepOut(pos, PLAYER_R, v);
     if (p.carry) carryGoal(p, dt);
   }
 
@@ -559,21 +785,40 @@
     }
   }
 
-  let outT = 0;   // seconds the ball has been outside the lines
+  function bounceBall() {   // the ball bounces off garden clutter like it does off the fence
+    const bp = ball.position;
+    for (const o of OBST) {
+      const h = overlap(o, bp.x, bp.z, BALL_R);
+      if (!h) continue;
+      bp.x += h.nx * h.pen; bp.z += h.nz * h.pen;
+      const vn = ballV.x * h.nx + ballV.z * h.nz;
+      if (vn < 0) { ballV.x -= (1 + BOUNCE) * vn * h.nx; ballV.z -= (1 + BOUNCE) * vn * h.nz; }
+    }
+  }
+
+  let pinT = 0;   // seconds the ball has sat motionless against the fence or clutter
+  const toastEl = document.getElementById('toast');
+  let toastTimer = 0;
+  function toast(msg) {
+    toastEl.textContent = msg; toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 1800);
+  }
   function step(dt) {
     players.forEach(p => stepPlayer(p, dt));
 
     const bp = ball.position, limX = GW - BALL_R, limZ = GL - BALL_R;
     if (ballV.x || ballV.z) {
       let nx = bp.x + ballV.x * dt, nz = bp.z + ballV.z * dt;
-      if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; ballV.x *= -0.55; }
-      if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; ballV.z *= -0.55; }
+      if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; ballV.x *= -BOUNCE; }
+      if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; ballV.z *= -BOUNCE; }
       roll(nx - bp.x, nz - bp.z);
       bp.x = nx; bp.z = nz;
       const f = Math.exp(-BALL_DRAG * dt);
       ballV.x *= f; ballV.z *= f;
       if (Math.hypot(ballV.x, ballV.z) < STOP) ballV.x = ballV.z = 0;
     }
+    bounceBall();
     goals.forEach(hitGoal);
 
     // Players push each other apart (Red running into a goal-carrying Blue knocks the goal out of its hands) and knock the ball
@@ -595,10 +840,17 @@
       const closing = (p.v.x - ballV.x) * nx + (p.v.z - ballV.z) * nz;
       if (closing > 0) { ballV.x += PUSH * closing * nx; ballV.z += PUSH * closing * nz; }
     }
+    bounceBall();
     bp.x = clamp(bp.x, -limX, limX); bp.z = clamp(bp.z, -limZ, limZ);
-    // A ball stuck outside the lines (wedged behind a goal, or two players squashing it into a corner) is put back just inside them, like a throw-in
-    outT = Math.abs(bp.x) > HW || Math.abs(bp.z) > HL ? outT + dt : 0;
-    if (outT > 3.5) { outT = 0; ballV.x = ballV.z = 0; bp.x = clamp(bp.x, -HW + 2, HW - 2); bp.z = clamp(bp.z, -HL + 2, HL - 2); }
+    // A ball left pinned in a corner or against the fence or clutter (or wedged by a goal) is fetched back to open lawn
+    pinT = !ballV.x && !ballV.z && clear(bp.x, bp.z) < BALL_R + 0.4 ? pinT + dt : 0;
+    if (pinT > 4) {
+      pinT = 0;
+      let x = bp.x, z = bp.z;
+      for (let i = 0; i < 60 && clear(x, z) < BALL_R + 3; i++) { const d = Math.hypot(x, z) || 1, m = Math.min(0.5, d); x -= x / d * m; z -= z / d * m; }
+      bp.x = x; bp.z = z;
+      toast('The kid fetched the ball');
+    }
 
     // Goal: the ball crossed the goal line from in front, between the posts, since the last step.
     // Measured against the goal where it is now, so a goal pushed over the ball counts too.
@@ -609,29 +861,79 @@
     }
   }
 
+  // ---- Steering round the clutter: first obstacle in the way of a straight run, and a corner to go round it by ----
+  const hits = (o, ax, az, bx, bz, rad) => {   // ignores the first and last 1.5 m so a start or goal right beside something isn't "blocked"
+    const L = Math.hypot(bx - ax, bz - az);
+    for (let d = 1.5; d < L - 1.5; d += 0.5) if (sd(o, ax + (bx - ax) * d / L, az + (bz - az) * d / L) < rad) return true;
+    return false;
+  };
+  function via(ax, az, bx, bz, rad, depth = 2) {
+    const o = OBST.find(o => hits(o, ax, az, bx, bz, rad));
+    if (!o) return { x: bx, z: bz };
+    const hx = (o.hx || o.r) + rad + 0.6, hz = (o.hz || o.r) + rad + 0.6;
+    let best = null, cost = Infinity;
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const cx = clamp(o.x + sx * hx, -GW + 1, GW - 1), cz = clamp(o.z + sz * hz, -GL + 1, GL - 1);
+      const c = Math.hypot(cx - ax, cz - az) + Math.hypot(bx - cx, bz - cz) + (hits(o, ax, az, cx, cz, rad) ? 99 : 0) + (sd(o, cx, cz) < rad ? 200 : 0);
+      if (c < cost) { cost = c; best = { x: cx, z: cz }; }
+    }
+    return depth ? via(ax, az, best.x, best.z, rad, depth - 1) : best;
+  }
+  function fixTarget(x, z, rad) {   // nudge a wanted spot onto lawn a player can actually stand on
+    const q = { x: clamp(x, -GW + rad, GW - rad), z: clamp(z, -GL + rad, GL - rad) };
+    for (const o of OBST) { const h = overlap(o, q.x, q.z, rad); if (h) { q.x += h.nx * h.pen; q.z += h.nz * h.pen; } }
+    return q;
+  }
+
+  // Hand-made spots {x, z, rot} where a goal's mouth ends up shut against something (the goal is pushed in the way it will face: rot 0 faces -z, PI/2 -x, -PI/2 +x, PI +z)
+  const PI = Math.PI;
+  const CHEEKY = [
+    { x: 4.5, z: -19.5, rot: -PI / 2 },   // mouth to the shed's side wall
+    { x: 8.2, z: -16, rot: 0 },           // mouth to the shed's front wall
+    { x: -8.5, z: -21.9, rot: 0 },        // against the far fence, top left corner
+    { x: -10.9, z: -14, rot: PI / 2 },    // against the left fence
+    { x: -10.9, z: 8, rot: PI / 2 },      // against the left fence, behind the tree
+    { x: -6.3, z: 8, rot: PI / 2 },       // mouth to the tree trunk
+    { x: 8.9, z: 9, rot: -PI / 2 },       // mouth to the flower bed
+    { x: -4.2, z: -8, rot: PI / 2 },      // mouth to the paddling pool
+    { x: -7.5, z: -4.7, rot: 0 },         // ...or the other side of it
+    { x: 8.5, z: 21.9, rot: PI },         // against the patio wall, bottom right
+  ].filter(fits);
+  // Where a kid drags its own goal (at end s) to get it out of the way of a shot: sideways, or right up against a side fence
+  const dodgeSpots = s => [
+    { x: -7.5, z: s * 19.7, rot: PI / 2 }, { x: 7.5, z: s * 19.7, rot: -PI / 2 },
+    { x: -10.9, z: s * 19.7, rot: PI / 2 }, { x: 10.9, z: s * 19.7, rot: -PI / 2 },
+  ].filter(fits);
+
   // ---- The kid (Blue): a few states with timers. It only sees the ball as it was a moment ago, dithers, and misses sometimes ----
   // attack: chase the ball, dribble at Red's goal, shoot when the mouth is open.
   // haul: run behind a goal, grab it and push it through a list of spots (dodge, hide it, tidy up, or a cheeky move on Red's goal).
   function makeKid(p, other) {
     const me = p.team, s = me === 'blue' ? -1 : 1;      // s: sign of z at the kid's own end
     const own = goals.find(g => g.owner === me), opp = goals.find(g => g.owner !== me);
-    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8 }, stuck: 0, g: null, legs: [], chase: false, had: false, legT: 0 };
-    const to = (x, z) => { p.target = { x, z }; };
+    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8 }, stuck: 0, jam: 0, g: null, legs: [], chase: false, had: false, legT: 0 };
+    // Heads for a spot, steering round the clutter. Carrying a goal it goes straight in the last stretch: the spot may be hard against something on purpose
+    const to = (x, z) => {
+      const pp = p.mesh.position, rad = p.carry ? 2.6 : PLAYER_R + 0.3, t = p.carry ? { x, z } : fixTarget(x, z, rad);
+      p.target = p.carry && Math.hypot(t.x - pp.x, t.z - pp.z) < 7 ? t : via(pp.x, pp.z, t.x, t.z, rad);
+    };
     // Could a ball at (x, z) score in goal g? It must be in front of the mouth and not too far out to the side
     const open = (g, x, z) => { const l = toLocal(g, x, z); return l.z < MOUTH - 1 && Math.abs(l.x) < (MOUTH - l.z) * 1.5 + PX; };
-    // Mouth shut: facing sideways or into the boundary
+    // Mouth shut: facing sideways, or into the fence or clutter
     const blocked = g => {
-      const f = facing(g), m = toWorld(g, 0, MOUTH), fx = m.x + f.x * 3.5, fz = m.z + f.z * 3.5;
-      return f.z * -Math.sign(g.home.z) < 0.5 || Math.abs(fx) > GW || Math.abs(fz) > GL;
+      const f = facing(g), m = toWorld(g, 0, MOUTH);
+      return f.z * -Math.sign(g.home.z) < 0.5 || clear(m.x + f.x * 3.5, m.z + f.z * 3.5) <= 0;
     };
 
     k.reset = () => {
-      k.state = 'attack'; k.pause = 0.8; k.shotIn = -1; k.had = false; k.stuck = 0;
+      k.state = 'attack'; k.pause = 0.8; k.shotIn = -1; k.had = false; k.stuck = 0; k.jam = 0; k.back = 0;
     };
 
     function startHaul(g, legs, chase) { Object.assign(k, { state: 'haul', t: 0, g, legs, chase: !!chase, had: false, legT: 0 }); }
     // Put a goal back where it belongs, finishing with a push toward the pitch so the mouth faces out
     const tidy = g => startHaul(g, [{ x: g.home.x, z: g.home.z }, { x: g.home.x, z: g.home.z - Math.sign(g.home.z) * 5 }]);
+    // Haul a goal to a parking spot: swing in from behind so the mouth ends up facing the way it was pushed
+    const park = (g, sp) => startHaul(g, [{ x: sp.x + Math.sin(sp.rot) * 4, z: sp.z + Math.cos(sp.rot) * 4 }, { x: sp.x, z: sp.z }]);
     function endHaul(dizzy) {
       drop(p);
       k.state = 'attack'; k.had = false;
@@ -669,11 +971,13 @@
       const shot = vt > 8 && dm < 22 && open(own, bp.x, bp.z);
       const lurk = dm < 11 && Math.hypot(pp.x - bp.x, pp.z - bp.z) < 6 && open(own, bp.x, bp.z);
       if ((shot || lurk) && !own.carrier && k.cd.defend <= 0 && Math.random() < (shot ? 0.45 : 0.6)) {
-        // Drag it out of the way: sideways, or right up against the fence. The mouth turns to face where it's pushed.
-        const away = bp.x > og.x ? -1 : 1;
-        startHaul(own, Math.random() < 0.6 ? [{ x: clamp(og.x + away * 7, -GW + 4, GW - 4), z: og.z }] : [{ x: Math.sign(og.x || away) * (GW - 1.1), z: og.z }]);
-        k.cd.defend = rnd(6, 10); k.cd.tidy = rnd(4, 6);
-        return;
+        // Drag it out of the way (sideways or up against a fence, whichever side the shed isn't). The mouth turns to face where it's pushed.
+        const away = bp.x > og.x ? -1 : 1, all = dodgeSpots(s), far = all.filter(sp => Math.sign(sp.x) === away), pool = far.length ? far : all;
+        if (pool.length) {
+          park(own, pool[Math.floor(Math.random() * pool.length)]);
+          k.cd.defend = rnd(6, 10); k.cd.tidy = rnd(4, 6);
+          return;
+        }
       }
       if (blocked(own) && !own.carrier && k.cd.tidy <= 0 && dm > 9 && Math.random() < 0.5) {
         tidy(own);
@@ -689,7 +993,7 @@
         k.cd.cheek = rnd(18, 30); k.cd.fix = rnd(10, 15);
         const still = Math.hypot(ballV.x, ballV.z) < 3 && Math.hypot(bp.x - opp.mesh.position.x, bp.z - opp.mesh.position.z) < 16;
         if (still && Math.random() < 0.4) startHaul(opp, [{ x: bp.x, z: bp.z }], true);      // shove their goal over the ball
-        else startHaul(opp, [{ x: (Math.random() < 0.5 ? -1 : 1) * (GW - 3.5), z: Math.sign(opp.home.z) * (GL - 3.5) }]);   // park it in a corner facing the fence
+        else park(opp, CHEEKY[Math.floor(Math.random() * CHEEKY.length)]);      // hide it somewhere awkward
       }
     }
 
@@ -725,6 +1029,12 @@
       const bp = ball.position, pp = p.mesh.position, still = !ballV.x && !ballV.z && Math.hypot(bp.x - pp.x, bp.z - pp.z) < 4.5;
       k.stuck = still && k.state === 'attack' ? k.stuck + dt : Math.max(0, k.stuck - dt);
       if (k.stuck > 2.5) { k.stuck = 0; k.pause = 0; k.back = 1; k.backTo = { x: rnd(-6, 6), z: s * rnd(2, 10) }; }
+      // Wedged on the clutter (heading somewhere but barely moving): drop any goal, wander to open lawn and re-plan
+      k.jam = p.target && Math.hypot(p.v.x, p.v.z) < 1.2 ? k.jam + dt : 0;
+      if (k.jam > 1.5) {
+        k.jam = 0;
+        if (k.state === 'haul') endHaul(); else { k.back = 1.2; k.backTo = { x: rnd(-5, 5), z: rnd(-8, 8) }; }
+      }
       if (k.back > 0) { k.back -= dt; to(k.backTo.x, k.backTo.z); return; }
       if (k.state === 'attack') attack(); else haul(dt);
       if (k.shotIn >= 0 && (k.shotIn -= dt) < 0) { k.shotIn = -1; k.cd.shot = 1; if (k.state === 'attack') shoot(); }
