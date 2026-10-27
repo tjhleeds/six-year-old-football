@@ -1,36 +1,33 @@
 # six-year-old-football
 
-A simple 3D football game that works on a phone. It shows a full-size pitch with all the markings, two goals and a ball.
+A simple 3D football game that works on a phone, in portrait with one thumb. Inspired by a back-garden kickabout with two little nets that turned into a farce of moving each other's goals about.
 
-There are two versions:
+There are three versions:
 
-- `index.html`: **1 v 1 with movable goals** (the newer one, described below).
+- `index.html`: **real-time 1 v 1 against the computer kid**, with movable goals (the newest one, described below).
+- `turn-based.html`: the earlier turn-based 1 v 1 (plan a move each, then both play out at once, on a full-size pitch; friend or computer).
 - `three-a-side.html`: the earlier 3-a-side version, where you drag players to knock the ball.
 
-Open either file in a web browser. It needs an internet connection to load the 3D library.
+Open any file in a web browser. It needs an internet connection to load the 3D library.
 
-## How to play (1 v 1)
+## How to play (`index.html`)
 
-Red plays Blue, one player each, on one phone. Choose at the start whether Blue is a friend or the computer.
+You are Red and attack the goal at the top of the screen. Blue is the computer kid. First to 5 wins.
 
-Each turn, Red then Blue chooses one thing for their player to do:
+- **Press and hold** anywhere: your player runs towards your finger and follows it. Let go and they stop.
+- **Quick tap**: if the ball is within about 2.5 m of you, you kick it hard towards the spot you tapped (tap the blue goal to shoot). If it is out of reach you just run to that spot.
+- **Run into the ball** to dribble it.
+- **Grab goal** button (bottom of the screen, appears when you are close to a goal): pick it up and push it like a trolley from behind. It stays in front of you, turns to face the way you are going, and you move slower while carrying. The button becomes **Drop**. Either goal can be carried, including Blue's.
+- Run into Blue while it is carrying a goal to knock it out of its hands.
 
-- **Tap the grass**: run there.
-- **Tap the ball**: run to it and shoot at the other team's goal. Every shot is the same strength: enough to score from the centre spot, not from your own end. Each shot aims at a random spot between the posts, never straight at the middle every time.
-- **Drag a goal** (either one): run to it and drag it to where you let go. A faded goal shows where it will end up.
-- **Press and hold a goal**: run to it and turn it round on the spot. It keeps turning for as long as you hold.
-- While your finger is on a goal, a round badge just above it shows which way the goal will face (the yellow arrow points out of the mouth).
-- A quick tap near a goal just runs there, or shoots if you tapped the ball.
+The pitch is a small 40 x 26 m garden pitch with a solid boundary the ball bounces off. A goal only scores through the front (posts and net are solid) and counts wherever it is, including a goal pushed over the ball. A goal pushed mouth-first against the boundary can't be scored in. After a goal the ball and players go back to the centre but the goals stay where they are. **New game** resets everything.
 
-Tap again to change your mind, then press **Done**. With a friend, a "no peeking" screen comes up before Blue's go. Then both players' moves happen at the same time.
+## The kid
 
-Get the ball into the other team's goal to score. Red attacks the goal at the top of the screen. It counts wherever the goal is at that moment, so a goal can be dragged out of the way of a shot, or dragged over the ball. The ball must go in through the front: the posts and net are solid, so a shot from behind bounces off. After a goal, the ball and players go back to the centre but the goals stay where they are. **New game** resets everything.
+It chases the ball, dribbles at your goal and shoots when your goal's mouth is open. It reacts a moment late, misses sometimes and runs a bit slower than you. Now and then it also drags its own goal out of the way of a shot, puts goals back, or gets cheeky: it parks your goal in a corner facing the fence, or pushes it over the ball.
 
 ## Notes
 
-- The pitch, goals and markings are real size (105 × 68 m pitch, 7.32 × 2.44 m goals). On a phone the goals are small, so a finger anywhere within about 70 pixels of one grabs it.
-- The ball is drawn much bigger than a real ball (2 m across) so it's easy to see on a small screen.
-- Players run through the goals; only the ball hits them.
-- From almost level with the goal line the mouth is narrower than the (big) ball, so a shot from there hits the post.
-- The computer always goes for the ball and shoots. It never moves goals.
 - Built with [three.js](https://threejs.org/) r128, loaded from cdnjs.
+- Players run through the goals; only the ball hits them.
+- A ball stuck outside the lines for a few seconds is put back just inside them.
