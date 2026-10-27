@@ -751,7 +751,8 @@
   const KICK_T = 0.32, lerp = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
   const stagger = (p, d) => { if (d > p.fx.stag) p.fx.stag = p.fx.stagD = d; };
   function pose(p, name, dur) {   // reduced motion: no sitting, stamping, jumping or running about
-    if (reduceMotion) name = { sit: 'slump', stamp: null, aero: 'cheer', jump: 'cheer' }[name] ?? name;
+    const calm = { sit: 'slump', stamp: '', aero: 'cheer', jump: 'cheer' };
+    if (reduceMotion && name in calm) name = calm[name];
     if (name) p.fx.pose = { name, t: 0, dur };
   }
   // Pose targets (a pose only names what it changes); az = arms out from the sides, ax = arms forward (negative) / back, hx = head nod

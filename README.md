@@ -28,6 +28,12 @@ A sunny 24 x 46 m back garden, long and thin so it fills a portrait phone. No pi
 - **Clutter**, also solid for the ball, players and goals: a **shed** in the top right corner, a **tree** (round trunk, small see-through canopy) on the left, a **flower bed** along the right fence, and a **paddling pool** upper left. Gaps between clutter and fence are either wide open or too narrow for the ball.
 - **Nets**: Red's net has a red frame, Blue's a blue one. A net only scores through the front (posts and net are solid) and counts wherever it is, including one pushed over the ball. A net pushed mouth-first against the fence or clutter can't be scored in. After a goal the ball and players go back to the middle but the nets stay where they are. **New game** resets everything.
 
+## The characters
+
+Red is a grown-up (cap, red shirt, number 10) and Blue is a kid (big head, blond mop, number 7), about 60% of his height. Both are built from a few three.js primitives (about 2,500 triangles for the pair), a touch bigger than life, with a team-coloured disc and white ring under their feet so they stay easy to spot. Collision radii are unchanged.
+
+They turn smoothly to face where they are running (or the ball when standing still) and are animated in code: run cycle and body bob, idle breathing, a leg swing on every kick, arms out to the net when carrying one, and a stagger when bumped or knocked off a net. After a goal the kid either jigs or runs a lap with its arms out like an aeroplane (the grown-up holds his head), or the kid sits down in a sulk or stamps its feet when conceding (more likely when 2+ behind). It also stamps for a second after a sulky line. All of this fits inside the goal banner, and with `prefers-reduced-motion` it drops the running about, hopping, sitting and stamping and keeps the basic run.
+
 ## The kid
 
 It chases the ball, dribbles at your net and shoots when the mouth is open. It reacts a moment late, misses sometimes and runs a bit slower than you. Now and then it also drags its own net out of the way of a shot, puts nets back, or gets cheeky: it hides your net at a hand-made spot (mouth against the shed wall, the tree, the flower bed, the paddling pool or a fence) or pushes it over the ball. It steers round the clutter, and if it gets wedged it drops what it's doing and re-plans.
@@ -40,7 +46,7 @@ It chases the ball, dribbles at your net and shoots when the mouth is open. It r
   - **Next goal is DOUBLE**: the next goal scores 2, even past 5. Ends at the next goal.
   - **Next goal WINS**: only when the kid is 2+ behind and you have 3+. Whoever scores next wins the match, so the kid can talk itself out of a match it was losing anyway.
   - **Hands off the nets** (15 s): nobody can grab a goal (the button greys out) and the kid stops hauling.
-  - **Kid's in goal** (12 s): it stands in front of its own net, shuffles after the ball, bats it away and sometimes lunges the wrong way. It doesn't attack. Try shooting at the corners, or move its net.
+  - **Kid's in goal** (12 s): it stands in front of its own net, shuffles after the ball, bats it away and sometimes lunges the wrong way. It doesn't attack. It is a little slower on its feet than it was, so roughly a quarter to a third of decent shots go in. Try shooting at the corners, or move its net.
   - **Giant ball** (15 s): the ball is 1.6 times bigger (twice would not fit through the goal mouth) and rolls only about half as far.
 - When a timed rule runs out the kid says so ("OK that rule's finished."). At the end of a match it has a last word ("Best of seven?!" or "I WIN! I WIN!").
 
