@@ -714,7 +714,7 @@
   }
   function pushGoal(g) {   // returns how far the clutter moved it
     const gp = g.mesh.position, pts = goalPts(gp.x, gp.z, g.mesh.rotation.y), m = { x: 0, z: 0 };
-    for (let pass = 0; pass < 2; pass++) for (const [px, pz] of pts) for (const o of OBST) {
+    for (let pass = 0; pass < 4; pass++) for (const [px, pz] of pts) for (const o of OBST) {
       const h = overlap(o, px + m.x, pz + m.z, GP_R);
       if (h) { m.x += h.nx * h.pen; m.z += h.nz * h.pen; }
     }
@@ -846,9 +846,11 @@
     pinT = !ballV.x && !ballV.z && clear(bp.x, bp.z) < BALL_R + 0.4 ? pinT + dt : 0;
     if (pinT > 4) {
       pinT = 0;
-      let x = bp.x, z = bp.z;
-      for (let i = 0; i < 60 && clear(x, z) < BALL_R + 3; i++) { const d = Math.hypot(x, z) || 1, m = Math.min(0.5, d); x -= x / d * m; z -= z / d * m; }
-      bp.x = x; bp.z = z;
+      const x0 = bp.x, z0 = bp.z;   // nearest open lawn: the first ring of spots around it with room to spare
+      for (let r = 1; r < 30; r++) {
+        const spots = Array.from({ length: 16 }, (_, i) => [x0 + Math.cos(i * 0.3927) * r, z0 + Math.sin(i * 0.3927) * r]).filter(([x, z]) => clear(x, z) > BALL_R + 2.2);
+        if (spots.length) { [bp.x, bp.z] = spots[Math.floor(Math.random() * spots.length)]; break; }
+      }
       toast('The kid fetched the ball');
     }
 
@@ -874,7 +876,7 @@
     let best = null, cost = Infinity;
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const cx = clamp(o.x + sx * hx, -GW + 1, GW - 1), cz = clamp(o.z + sz * hz, -GL + 1, GL - 1);
-      const c = Math.hypot(cx - ax, cz - az) + Math.hypot(bx - cx, bz - cz) + (hits(o, ax, az, cx, cz, rad) ? 99 : 0) + (sd(o, cx, cz) < rad ? 200 : 0);
+      const c = Math.hypot(cx - ax, cz - az) + Math.hypot(bx - cx, bz - cz) + (hits(o, ax, az, cx, cz, rad) ? 99 : 0) + (hits(o, cx, cz, bx, bz, rad) ? 99 : 0) + (sd(o, cx, cz) < rad ? 200 : 0);
       if (c < cost) { cost = c; best = { x: cx, z: cz }; }
     }
     return depth ? via(ax, az, best.x, best.z, rad, depth - 1) : best;
@@ -892,7 +894,7 @@
     { x: 8.2, z: -16, rot: 0 },           // mouth to the shed's front wall
     { x: -8.5, z: -21.9, rot: 0 },        // against the far fence, top left corner
     { x: -10.9, z: -14, rot: PI / 2 },    // against the left fence
-    { x: -10.9, z: 8, rot: PI / 2 },      // against the left fence, behind the tree
+    { x: -10.9, z: 14.5, rot: PI / 2 },    // against the left fence, below the tree
     { x: -6.3, z: 8, rot: PI / 2 },       // mouth to the tree trunk
     { x: 8.9, z: 9, rot: -PI / 2 },       // mouth to the flower bed
     { x: -4.2, z: -8, rot: PI / 2 },      // mouth to the paddling pool
@@ -911,7 +913,7 @@
   function makeKid(p, other) {
     const me = p.team, s = me === 'blue' ? -1 : 1;      // s: sign of z at the kid's own end
     const own = goals.find(g => g.owner === me), opp = goals.find(g => g.owner !== me);
-    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8 }, stuck: 0, jam: 0, g: null, legs: [], chase: false, had: false, legT: 0 };
+    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8 }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, g: null, legs: [], chase: false, had: false, legT: 0 };
     // Heads for a spot, steering round the clutter. Carrying a goal it goes straight in the last stretch: the spot may be hard against something on purpose
     const to = (x, z) => {
       const pp = p.mesh.position, rad = p.carry ? 2.6 : PLAYER_R + 0.3, t = p.carry ? { x, z } : fixTarget(x, z, rad);
@@ -926,14 +928,17 @@
     };
 
     k.reset = () => {
-      k.state = 'attack'; k.pause = 0.8; k.shotIn = -1; k.had = false; k.stuck = 0; k.jam = 0; k.back = 0;
+      k.state = 'attack'; k.pause = 0.8; k.shotIn = -1; k.had = false; k.stuck = 0; k.jam = 0; k.back = 0; k.bd = Infinity; k.charge = 0;
     };
 
     function startHaul(g, legs, chase) { Object.assign(k, { state: 'haul', t: 0, g, legs, chase: !!chase, had: false, legT: 0 }); }
     // Put a goal back where it belongs, finishing with a push toward the pitch so the mouth faces out
     const tidy = g => startHaul(g, [{ x: g.home.x, z: g.home.z }, { x: g.home.x, z: g.home.z - Math.sign(g.home.z) * 5 }]);
     // Haul a goal to a parking spot: swing in from behind so the mouth ends up facing the way it was pushed
-    const park = (g, sp) => startHaul(g, [{ x: sp.x + Math.sin(sp.rot) * 4, z: sp.z + Math.cos(sp.rot) * 4 }, { x: sp.x, z: sp.z }]);
+    const park = (g, sp) => {
+      const f = { x: -Math.sin(sp.rot), z: -Math.cos(sp.rot) };
+      startHaul(g, [{ x: sp.x - f.x * 6, z: sp.z - f.z * 6 }, { x: sp.x, z: sp.z, f }]);
+    };
     function endHaul(dizzy) {
       drop(p);
       k.state = 'attack'; k.had = false;
@@ -1005,14 +1010,16 @@
       const L = k.legs[0], dx = L.x - gp.x, dz = L.z - gp.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
       if (!p.carry) {
         to(gp.x - ux * (CARRY_D + 0.8), gp.z - uz * (CARRY_D + 0.8));               // get behind it, away from where it's going
-        if (Math.hypot(gp.x - pp.x, gp.z - pp.z) < GRAB_R * 0.8 && ((pp.x - gp.x) * ux + (pp.z - gp.z) * uz < 0 || k.t > 3.5)) { grab(p, g); k.had = true; k.legT = 0; }
+        if (Math.hypot(gp.x - pp.x, gp.z - pp.z) < GRAB_R * 0.8 && ((pp.x - gp.x) * ux + (pp.z - gp.z) * uz < 0 || k.t > 3.5)) { grab(p, g); k.had = true; k.legT = 0; k.best = Infinity; }
         else if (k.t > 8) endHaul();
         return;
       }
       k.legT += dt;
-      to(L.x - ux * CARRY_D, L.z - uz * CARRY_D);
-      if (d < 1.2) { k.legs.shift(); k.legT = 0; if (!k.legs.length) endHaul(); }
-      else if (k.legT > 2 + d / 3) endHaul();            // stuck on the fence: leave it there
+      const f = L.f && d < 6 ? L.f : { x: ux, z: uz };   // the last few metres go in line with the way the mouth should end up facing
+      to(L.x - f.x * CARRY_D, L.z - f.z * CARRY_D);
+      if (d < (k.legs.length > 1 ? 2.5 : 1.2)) { k.legs.shift(); k.legT = 0; k.best = Infinity; if (!k.legs.length) endHaul(); }   // a loose waypoint is enough: the goal turns slowly, so a tight one can mean circling
+      else if (d < k.best - 0.5) { k.best = d; k.legT = 0; }
+      else if (k.legT > 2.5) endHaul();                  // no headway for a while (hard against the fence or clutter): leave it there
     }
 
     k.update = dt => {
@@ -1036,6 +1043,10 @@
         if (k.state === 'haul') endHaul(); else { k.back = 1.2; k.backTo = { x: rnd(-5, 5), z: rnd(-8, 8) }; }
       }
       if (k.back > 0) { k.back -= dt; to(k.backTo.x, k.backTo.z); return; }
+      // Hovering without getting any closer to a ball that's tucked against something (the shot it wants is walled off): charge straight at it
+      const gap = Math.hypot(bp.x - pp.x, bp.z - pp.z);
+      if (k.state !== 'attack' || ballV.x || ballV.z || gap < k.bd - 1) { k.bd = k.state === 'attack' ? gap : Infinity; k.bdT = 0; } else if ((k.bdT += dt) > 2.5) { k.bdT = 0; k.bd = gap; k.charge = 1.5; }
+      if (k.charge > 0) { k.charge -= dt; p.target = { x: bp.x, z: bp.z }; return; }
       if (k.state === 'attack') attack(); else haul(dt);
       if (k.shotIn >= 0 && (k.shotIn -= dt) < 0) { k.shotIn = -1; k.cd.shot = 1; if (k.state === 'attack') shoot(); }
     };
