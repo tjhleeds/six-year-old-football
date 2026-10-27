@@ -143,7 +143,7 @@
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="c" aria-label="3D back garden with a football and two small goals. Press and hold to run, tap to kick, and use the Grab goal button to push a goal around."></canvas></div>
+<div id="stage"><canvas id="c" aria-label="3D back garden with a football and two small goals. Press and hold to run, tap to kick, flick to chip, and use the Grab goal button to push a goal around."></canvas></div>
 <header class="hud">
   <div class="brand" id="score" aria-live="polite"></div>
   <div class="hudr">
@@ -171,11 +171,12 @@
   const GW = 12, GL = 23;            // fence faces at x = ±GW and z = -GL (top); the low patio wall is at z = +GL (bottom)
   const HL = 20;                     // z of each goal's mouth at home
   const PATIO = 12;                  // patio depth beyond the low wall (scenery only)
-  const GOAL_HALF = 3, GOAL_H = 2, GOAL_DEPTH = 1.6;
+  const GOAL_HALF = 3, GOAL_H = 3.2, GOAL_DEPTH = 1.6;
   const POST_R = 0.15;               // thick posts so they read on a phone
   const BALL0 = 0.8;                 // exaggerated so the ball can be seen
   let BALL_R = BALL0;                // ...and 1.6x that during the Giant ball rule (its scoring mouth narrows but still fits)
   const BOUNCE = 0.5;                // ball restitution off the fence and garden clutter
+  const G = 11, REST = 0.5, GROUND_F = 0.55, AIR_DRAG = 0.05;   // gravity (m/s^2, a bit floaty); restitution and horizontal speed kept on a ground bounce; drag in flight
   const TEAM_COL = { red: '#e53935', blue: '#2a6bdc' };
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clamp = THREE.MathUtils.clamp;
@@ -184,10 +185,10 @@
 
   // Solid garden clutter (ball, players and goals can't pass): circles {x, z, r} and boxes {x, z, hx, hz}
   const OBST = [
-    { x: 8.2, z: -19.5, hx: 2.6, hz: 2.4 },   // shed, top right (1.2 m gaps to both fences: too tight for a ball)
-    { x: -8, z: 8, r: 0.6 },                  // tree trunk, left
-    { x: 11, z: 9, hx: 1, hz: 4 },            // flower bed along the right fence
-    { x: -7.5, z: -8, r: 2.2 },               // paddling pool, upper left
+    { x: 8.2, z: -19.5, hx: 2.6, hz: 2.4, h: 3 },   // shed, top right (1.2 m gaps to both fences: too tight for a ball); h = how tall it stands: a ball clears the low ones
+    { x: -8, z: 8, r: 0.6, h: Infinity },           // tree trunk, left (the canopy is part of it)
+    { x: 11, z: 9, hx: 1, hz: 4, h: 0.45 },         // flower bed along the right fence
+    { x: -7.5, z: -8, r: 2.2, h: 0.5 },             // paddling pool, upper left
   ];
 
   const canvas = document.getElementById('c');
@@ -589,6 +590,16 @@
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.03;
   scene.add(ring);
+  // A soft blob shadow on the ground under the ball: it grows and fades as the ball goes up, so you can see where it will land
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: '#0b1d07', transparent: true, opacity: 0.35, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2;
+  scene.add(blob);
+  // A ring of water that spreads when the ball lands in the paddling pool
+  const splashM = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
+  splashM.rotation.x = -Math.PI / 2;
+  splashM.visible = false;
+  scene.add(splashM);
+  let splashT = 9;
 
   // ---- Camera framing: fit the whole lawn (fence tops at the far end, the low wall at the near end) on any screen ----
   const fitPoints = [];
@@ -661,7 +672,7 @@
   const TURN = 3, CARRY_D = PLAYER_R - (-GOAL_DEPTH / 2);     // goal turning speed (rad/s); player-to-goal distance while pushing it from behind
   const KICK = 28, BALL_DRAG = 1.2, PUSH = 1.2;               // a kick rolls KICK / BALL_DRAG = ~23 m; a runner sends the ball off at PUSH x closing speed
   const KICK_RANGE = 2.5, KICK_CD = 0.35, GRAB_R = 5;         // max gap to the ball for a kick (m); max distance to a goal's centre to grab it
-  const TAP_MS = 250, TAP_PX = 14, WIN = 5;
+  const TAP_MS = 250, TAP_PX = 14, FLICK_MS = 300, FLICK_PX = 25, WIN = 5;   // a tap is under 250 ms and 14 px; a flick (chip) under 300 ms and over 25 px
   const STOP = 0.3, STEP = 1 / 120;
   const TEAMS = {
     red: { name: 'Red', color: TEAM_COL.red, kickoff: 6 },    // own half +z, scores in Blue's goal
@@ -714,7 +725,7 @@
   const is = id => rule.id === id;
   const mood = () => score.blue - score.red <= -2 ? 'sulk' : score.blue - score.red >= 2 ? 'cocky' : '';
 
-  const ballV = { x: 0, z: 0 };
+  const ballV = { x: 0, y: 0, z: 0 };
 
   // ---- Sound: everything is synthesised with Web Audio (no files). The context is made on the first touch (browsers need a gesture); a compressor on the bus
   // keeps overlapping sounds from clipping. Each S.x(...) below is fire-and-forget and can never throw into the game. ----
@@ -778,7 +789,9 @@
   const gated = {};
   const gate = (k, ms) => { const n = performance.now(); if (n - (gated[k] || -1e9) < ms) return false; gated[k] = n; return true; };
   const snd = {
-    kick(p = 1) { tone('sine', 200, 0, 0.14, 0.9 * (0.4 + 0.6 * p), { f1: 50 + 30 * p }); noise('lowpass', 1500, 0.7, 0, 0.05, 0.6 * p); },   // thump: a falling sine and a puff of low noise
+    kick(p = 1) { tone('sine', 200, 0, 0.14, 0.9 * (0.4 + 0.6 * p), { f1: 50 + 30 * p }); noise('lowpass', 1500, 0.7, 0, 0.05, 0.6 * p); },
+    chip() { tone('sine', 330, 0, 0.09, 0.55, { f1: 140 }); noise('bandpass', 500, 1, 0, 0.4, 0.35, { fc1: 2600, a: 0.12 }); },   // a soft poc and a whoosh
+    thud(v) { if (gate('thud', 60)) { const k = clamp(v / 14, 0.15, 1); tone('sine', 130, 0, 0.1, 0.8 * k, { f1: 62 }); noise('lowpass', 600, 0.5, 0, 0.06, 0.5 * k); } },   // a bounce on the lawn   // thump: a falling sine and a puff of low noise
     tap(v) { if (gate('tap', 100)) { tone('sine', 520, 0, 0.05, 0.4 * clamp(v / 12, 0.3, 1), { f1: 300 }); noise('bandpass', 1800, 1, 0, 0.02, 0.15); } },
     hit(kind, v) {   // the ball against something: wood (fence, tree), shed (hollow), soft (flower bed, net), pool (plop), post (metal)
       if (!gate('hit' + kind, 70)) return;
@@ -888,7 +901,8 @@
   const players = ['red', 'blue'].map(team => {
     const rig = makeChar(CHARS[team]), mesh = rig.root;
     scene.add(mesh);
-    return { mesh, rig, team, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : KID_RUN,
+    const hb = team === 'red' ? 3.4 : 2.0;   // body height for the ball: it bounces off the top of the head; kicks reach 0.9 of it (the kid is lower)
+    return { mesh, rig, team, hb, reach: hb * 0.9, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : KID_RUN,
       fx: { t: 0, ph: 0, amp: 0, face: 0, kick: 0, look: 0, lookA: 0, stag: 0, stagD: 1, pose: null } };
   });
 
@@ -994,23 +1008,30 @@
     });
     kid.celeb = null; rn = 0;
     ball.position.set(0, BALL_R, 0);
-    ballV.x = ballV.z = 0;
+    ballV.x = ballV.y = ballV.z = 0;
     shotChk = 0;
     goals.forEach(g => { g.prev = toLocal(g, 0, 0); });
     kid.reset();
   }
 
   // ---- Simulation ----
-  function kick(p, x, z) {   // true if the ball was in reach
+  const LAND_K = 0.78;   // a chip's first bounce lands this fraction of its nominal distance away; the bounces and roll carry it the rest of the way
+  function kick(p, x, z, chip) {   // true if the ball was in reach. chip: a lob that lands about |(x, z) - ball| m away (8-25) instead of a flat drive
     const bp = ball.position, pp = p.mesh.position;
-    if (p.carry || p.kickCd > 0 || Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R > KICK_RANGE) return false;
+    if (p.carry || p.kickCd > 0 || bp.y > p.reach || Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R > KICK_RANGE) return false;
     dogDrop();
     const dx = x - bp.x, dz = z - bp.z, d = Math.hypot(dx, dz) || 1;
-    ballV.x = dx / d * KICK; ballV.z = dz / d * KICK;
+    if (chip) {   // short chips go up steeper (55 deg), long ones flatter (45)
+      const D = clamp(d, 8, 25), a = lerp(55, 45, (D - 8) / 17) * Math.PI / 180, v = Math.sqrt(D * LAND_K * G / Math.sin(2 * a));
+      ballV.x = dx / d * v * Math.cos(a); ballV.z = dz / d * v * Math.cos(a); ballV.y = v * Math.sin(a);
+      S.chip();
+    } else {
+      ballV.x = dx / d * KICK; ballV.z = dz / d * KICK; ballV.y = Math.min(ballV.y, 0) * 0.2;   // a volley drives it flat
+      S.kick();
+    }
     p.passBall = true;                                  // don't let the ball bounce off its own kicker
     p.kickCd = KICK_CD;
     p.fx.kick = KICK_T; p.fx.look = 0.45; p.fx.lookA = Math.atan2(dx, dz);
-    S.kick();
     return true;
   }
 
@@ -1109,35 +1130,72 @@
     if (p.carry) carryGoal(p, dt);
   }
 
-  // Goal frame and net are solid: two sides and the back, as segments in goal-local coords [x0, z0, x1, z1]
-  const WALLS = [[-PX, MOUTH, -PX, -MOUTH], [-PX, -MOUTH, PX, -MOUTH], [PX, MOUTH, PX, -MOUTH]];
-  function hitGoal(g) {
-    const pos = ball.position, c = Math.cos(g.mesh.rotation.y), s = Math.sin(g.mesh.rotation.y), R = BALL_R + POST_R;
-    for (const [x0, z0, x1, z1] of WALLS) {
-      const l = toLocal(g, pos.x, pos.z);
-      const dx = l.x - clamp(l.x, x0, x1), dz = l.z - clamp(l.z, z0, z1), d = Math.hypot(dx, dz);
+  // Bounce the ball off a surface (unit normal n pointing at the ball) with restitution e; returns the impact speed. A flat surface it is nearly at rest on lets it settle,
+  // then slides it off away from (cx, cz), so it can't balance on a roof or a head.
+  function bounceOff(nx, ny, nz, e, cx, cz, dt) {
+    const vn = ballV.x * nx + ballV.y * ny + ballV.z * nz;
+    if (vn >= 0) return 0;
+    const flat = ny > 0.8, rest = flat && vn > -1.5, k = rest ? 1 : 1 + e;
+    ballV.x -= k * vn * nx; ballV.y -= k * vn * ny; ballV.z -= k * vn * nz;
+    if (rest) {
+      const bp = ball.position, dx = bp.x - cx, dz = bp.z - cz, l = Math.hypot(dx, dz);
+      if (l > 0.01) { ballV.x += dx / l * 4 * dt; ballV.z += dz / l * 4 * dt; } else ballV.x += 4 * dt;
+    }
+    return -vn;
+  }
+
+  // Goal frame and net are solid, in goal-local coords: boxes [x0, x1, y0, y1, z0, z1, thickness] (posts and net sides and back, the crossbar, the net roof)
+  const GY = GOAL_H + POST_R;
+  const GBOXES = [[-PX, -PX, 0, GY, MOUTH, -MOUTH, POST_R], [PX, PX, 0, GY, MOUTH, -MOUTH, POST_R], [-PX, PX, 0, GOAL_H, -MOUTH, -MOUTH, POST_R],
+    [-PX, PX, GY, GY, MOUTH, MOUTH, POST_R], [-PX, PX, GOAL_H, GOAL_H, MOUTH, -MOUTH, 0]];
+  function hitGoal(g, dt) {
+    const pos = ball.position, c = Math.cos(g.mesh.rotation.y), s = Math.sin(g.mesh.rotation.y), gc = toWorld(g, 0, 0);
+    for (const [x0, x1, y0, y1, z0, z1, th] of GBOXES) {
+      const R = BALL_R + th, l = toLocal(g, pos.x, pos.z);
+      const px = clamp(l.x, x0, x1), py = clamp(pos.y, y0, y1), pz = clamp(l.z, z0, z1), dx = l.x - px, dy = pos.y - py, dz = l.z - pz, d = Math.hypot(dx, dy, dz);
       if (d >= R || d === 0) continue;
-      const w = toWorld(g, l.x + dx / d * (R - d), l.z + dz / d * (R - d));
-      pos.x = w.x; pos.z = w.z;
-      const nx = (dx * c + dz * s) / d, nz = (-dx * s + dz * c) / d, vn = ballV.x * nx + ballV.z * nz;
-      if (vn < 0) {
-        if (vn < -2.5) S.hit(x0 === x1 && l.z - dz < MOUTH + 0.4 ? 'post' : 'soft', -vn);   // the posts ring, the net just thuds
-        ballV.x -= 1.1 * vn * nx; ballV.z -= 1.1 * vn * nz;   // restitution 0.1: the net soaks it up
-      }
+      const w = toWorld(g, px + dx / d * R, pz + dz / d * R);
+      pos.x = w.x; pos.z = w.z; pos.y = py + dy / d * R;
+      const post = th && (y0 === y1 || (x0 === x1 && pz < MOUTH + 0.4));   // the crossbar and posts ring and send it back; the net soaks it up
+      const v = bounceOff((dx * c + dz * s) / d, dy / d, (-dx * s + dz * c) / d, post ? 0.6 : th ? 0.1 : 0.3, gc.x, gc.z, dt);
+      if (v > 2.5) S.hit(post ? 'post' : 'soft', v);
     }
   }
 
-  function bounceBall() {   // the ball bounces off garden clutter like it does off the fence
-    const bp = ball.position;
+  // Ball (centre x, y, z) against an obstacle prism standing o.h high: the way out {nx, ny, nz, pen}, or null. A low wall (under the ball's width) only pushes sideways
+  // and only while the ball's bottom is below its top, so the ball flies over it from above; a tall one can also be landed on.
+  function hit3(o, x, y, z) {
+    const low = o.h < 2 * BALL_R;
+    if (low && y - BALL_R >= o.h) return null;
+    let dx, dz;
+    if (o.r) { const hd = Math.hypot(x - o.x, z - o.z), k = hd > o.r ? 1 - o.r / hd : 0; dx = (x - o.x) * k; dz = (z - o.z) * k; }
+    else { dx = x - clamp(x, o.x - o.hx, o.x + o.hx); dz = z - clamp(z, o.z - o.hz, o.z + o.hz); }
+    const dy = low ? 0 : y - clamp(y, 0, o.h), d = Math.hypot(dx, dy, dz);
+    if (d >= BALL_R) return null;
+    if (d > 1e-6) return { nx: dx / d, ny: dy / d, nz: dz / d, pen: BALL_R - d };
+    const h = overlap(o, x, z, BALL_R);   // centre inside it: out the side, or over the top of a tall one if that is nearer
+    return !low && o.h - y + BALL_R < h.pen ? { nx: 0, ny: 1, nz: 0, pen: o.h - y + BALL_R } : { nx: h.nx, ny: 0, nz: h.nz, pen: h.pen };
+  }
+  let wet = false;   // the ball is in the paddling pool
+  function land() {   // the ball hit the lawn: bounce (a soft thud, scaled by the impact) losing sideways speed, or settle
+    const v = -ballV.y;
+    if (v > 1.5) { ballV.y = v * (wet ? 0.1 : REST); ballV.x *= GROUND_F; ballV.z *= GROUND_F; if (v > 2.5) S.thud(v); } else ballV.y = 0;
+  }
+  function bounceBall(dt) {   // the ball bounces off garden clutter like it does off the fence
+    const bp = ball.position, pool = OBST[3], was = wet;
+    wet = Math.hypot(bp.x - pool.x, bp.z - pool.z) < pool.r && bp.y - BALL_R < pool.h;   // came down inside the rim: it's in the water
+    if (wet && !was) { splashT = 0; splashM.position.set(bp.x, 0.36, bp.z); S.hit('pool', -ballV.y * 2.5); }
     for (const o of OBST) {
-      const h = overlap(o, bp.x, bp.z, BALL_R);
-      if (!h) continue;
-      bp.x += h.nx * h.pen; bp.z += h.nz * h.pen;
-      const vn = ballV.x * h.nx + ballV.z * h.nz;
-      if (vn < 0) {
-        if (vn < -2.5) S.hit(['shed', 'wood', 'soft', 'pool'][OBST.indexOf(o)], -vn);
-        ballV.x -= (1 + BOUNCE) * vn * h.nx; ballV.z -= (1 + BOUNCE) * vn * h.nz;
+      if (o === pool && wet) {   // the pool's wall holds it in
+        const dx = bp.x - o.x, dz = bp.z - o.z, d = Math.hypot(dx, dz), lim = o.r - 0.3;
+        if (d > lim) { bp.x = o.x + dx / d * lim; bp.z = o.z + dz / d * lim; bounceOff(-dx / d, 0, -dz / d, 0.3, o.x, o.z, dt); }
+        continue;
       }
+      const h = hit3(o, bp.x, bp.y, bp.z);
+      if (!h) continue;
+      bp.x += h.nx * h.pen; bp.y += h.ny * h.pen; bp.z += h.nz * h.pen;
+      const v = bounceOff(h.nx, h.ny, h.nz, BOUNCE, o.x, o.z, dt);
+      if (v > 2.5) S.hit(['shed', 'wood', 'soft', 'pool'][OBST.indexOf(o)], v);
     }
   }
 
@@ -1149,26 +1207,47 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toastEl.hidden = true; }, 1800);
   }
+  const BODY = [[PLAYER_R, 0.25], [0.65, 1]];   // [radius, height as a fraction of hb]: the narrow head lets a lob drop in past a keeper
+  function bodyHit(p, r, h, dt) {   // the ball against one of a player's cylinders: true if touching
+    const bp = ball.position, pp = p.mesh.position, ex = bp.x - pp.x, ez = bp.z - pp.z, hd = Math.hypot(ex, ez), k = hd > r ? 1 - r / hd : 0;
+    const vx = ex * k, vy = Math.max(0, bp.y - h - (h < p.hb ? BALL_R * 0.5 : 0)), vz = ez * k, d = Math.hypot(vx, vy, vz);   // (the wide lower body is a wall: its rim doesn't pop the ball up)
+    if (d >= BALL_R) return false;
+    dogDrop(p);
+    if (p.passBall || hd === 0) return true;
+    const nx = d ? vx / d : ex / hd, ny = d ? vy / d : 0, nz = d ? vz / d : ez / hd, pen = d ? BALL_R - d : r + BALL_R - hd;   // centre inside the body: out the side
+    bp.x += nx * pen; bp.y += ny * pen; bp.z += nz * pen;
+    const closing = (p.v.x - ballV.x) * nx - ballV.y * ny + (p.v.z - ballV.z) * nz, head = ny > 0.5 && h === p.hb;
+    if (closing > 0) {
+      const m = (head ? 1.7 : PUSH) * closing;   // a header bounces up livelier than a dribble
+      ballV.x += m * nx; ballV.y += m * ny; ballV.z += m * nz;
+      if (head) { ballV.x += p.v.x * 0.4; ballV.z += p.v.z * 0.4; }
+      if (closing > 1.5) S.tap(closing);
+    }
+    if (head && ballV.y < 1 && Math.hypot(ballV.x, ballV.z) < 2) { ballV.x += ex / hd * 4 * dt; ballV.z += ez / hd * 4 * dt; }   // balanced on a head: slide off
+    return true;
+  }
   function step(dt) {
     players.forEach(p => stepPlayer(p, dt));
     if (phase === 'fence') return;
     dogStep(dt);
 
-    const bp = ball.position, limX = GW - BALL_R, limZ = GL - BALL_R;
+    const bp = ball.position, limX = GW - BALL_R, limZ = GL - BALL_R, air = bp.y > BALL_R + 0.005 || ballV.y > 0;
+    if (air) { ballV.y -= G * dt; bp.y += ballV.y * dt; }
     if (ballV.x || ballV.z) {
       let nx = bp.x + ballV.x * dt, nz = bp.z + ballV.z * dt;
       const side = Math.abs(nx) > limX;
-      if ((side || nz < -limZ) && phase === 'play' && fenceCd <= 0 && Math.hypot(ballV.x, ballV.z) > FLY_V && Math.random() < 0.4) return startFence(side ? Math.sign(nx) : 0, side ? 0 : -1, nx, nz);
+      // Over the fence: the ball's bottom is above the top of it as it reaches it (a chip, or a very high bounce)
+      if ((side || nz < -limZ) && phase === 'play' && fenceCd <= 0 && bp.y - BALL_R > FENCE_H) return startFence(side ? Math.sign(nx) : 0, side ? 0 : -1, nx, nz);
       if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; if (Math.abs(ballV.x) > 2.5) S.hit('wood', Math.abs(ballV.x)); ballV.x *= -BOUNCE; }
       if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; if (Math.abs(ballV.z) > 2.5) S.hit('wood', Math.abs(ballV.z)); ballV.z *= -BOUNCE; }
       roll(nx - bp.x, nz - bp.z);
       bp.x = nx; bp.z = nz;
-      const f = Math.exp(-BALL_DRAG * (is('giant') ? 2 : 1) * dt);   // a giant ball rolls half as far
+      const f = Math.exp(-(air ? AIR_DRAG : wet ? 6 : BALL_DRAG * (is('giant') ? 2 : 1)) * dt);   // a giant ball rolls half as far; the water slows it a lot
       ballV.x *= f; ballV.z *= f;
-      if (Math.hypot(ballV.x, ballV.z) < STOP) ballV.x = ballV.z = 0;
+      if (!air && Math.hypot(ballV.x, ballV.z) < STOP) ballV.x = ballV.z = 0;
     }
-    bounceBall();
-    goals.forEach(hitGoal);
+    bounceBall(dt);
+    goals.forEach(g => hitGoal(g, dt));
 
     // Players push each other apart (Red running into a goal-carrying Blue knocks the goal out of its hands) and knock the ball
     const [red, blue] = players, pa = red.mesh.position, pb = blue.mesh.position;
@@ -1182,25 +1261,23 @@
       pb.x += dx / d * push; pb.z += dz / d * push;
       if (fast) { if (blue.carry) stagger(blue, 1); drop(blue); }
     } else bumping = false;
-    for (const p of players) {
-      const pp = p.mesh.position, min = PLAYER_R + BALL_R;
-      dx = bp.x - pp.x; dz = bp.z - pp.z; d = Math.hypot(dx, dz);
-      if (d >= min) { p.passBall = false; continue; }
-      dogDrop(p);
-      if (p.passBall || d === 0) continue;
-      const nx = dx / d, nz = dz / d;
-      bp.x = pp.x + nx * min; bp.z = pp.z + nz * min;
-      const closing = (p.v.x - ballV.x) * nx + (p.v.z - ballV.z) * nz;
-      if (closing > 0) { ballV.x += PUSH * closing * nx; ballV.z += PUSH * closing * nz; if (closing > 1.5) S.tap(closing); }
+    for (const p of players) {   // a player is a wide lower body and a narrower head, p.hb high: the ball bounces off the sides, and off the top of the head
+      let touch = false;
+      for (const [r, f] of BODY) touch = bodyHit(p, r, p.hb * f, dt) || touch;
+      if (!touch) p.passBall = false;
     }
-    bounceBall();
+    bounceBall(dt);
     bp.x = clamp(bp.x, -limX, limX); bp.z = clamp(bp.z, -limZ, limZ);
-    // A ball left pinned in a corner or against the fence or clutter (or wedged by a goal) is fetched back to open lawn
-    pinT = !ballV.x && !ballV.z && !dog.has && clear(bp.x, bp.z) < BALL_R + 0.4 ? pinT + dt : 0;
+    ballV.y = clamp(ballV.y, -25, 16);   // a ball squeezed between the players can't be pumped into orbit
+    if (bp.y < BALL_R) { bp.y = BALL_R; if (ballV.y < 0) land(); }
+    if (!(Math.abs(bp.x + bp.y + bp.z + ballV.x + ballV.y + ballV.z) < 1e4)) { bp.set(0, BALL_R, 0); ballV.x = ballV.y = ballV.z = 0; }   // never let a stray NaN lose the ball
+    // A ball left pinned in a corner or against the fence or clutter (or wedged by a goal), or stuck up on a roof, is fetched back to open lawn
+    pinT = dog.has ? 0 : (!ballV.x && !ballV.z && clear(bp.x, bp.z) < BALL_R + 0.4) ? pinT + dt : bp.y > BALL_R + 0.3 && Math.hypot(ballV.x, ballV.y, ballV.z) < 0.5 ? pinT + 2 * dt : 0;   // (twice as fast up on a roof)
     if (pinT > 4) {
       pinT = 0;
       const x0 = bp.x, z0 = bp.z, spot = openLawn(x0, z0);   // nearest open lawn
       if (spot) [bp.x, bp.z] = spot;
+      bp.y = BALL_R; ballV.x = ballV.y = ballV.z = 0;
       toast('The kid fetched the ball');
       say(sd(OBST[3], x0, z0) < 3 ? 'fetchedPool' : 'fetched');
     }
@@ -1210,7 +1287,7 @@
     for (const g of goals) {
       const l = toLocal(g, bp.x, bp.z), was = g.prev;
       g.prev = l;
-      if (phase === 'play' && was.z < MOUTH && l.z >= MOUTH && l.z <= -MOUTH && Math.abs(l.x) < PX) return goal(g.owner === 'red' ? 'blue' : 'red');
+      if (phase === 'play' && was.z < MOUTH && l.z >= MOUTH && l.z <= -MOUTH && Math.abs(l.x) < PX && bp.y < GOAL_H) return goal(g.owner === 'red' ? 'blue' : 'red');
     }
   }
 
@@ -1264,7 +1341,7 @@
   function makeKid(p, other) {
     const me = p.team, s = me === 'blue' ? -1 : 1;      // s: sign of z at the kid's own end
     const own = goals.find(g => g.owner === me), opp = goals.find(g => g.owner !== me);
-    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8 }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, g: null, legs: [], chase: false, had: false, legT: 0 };
+    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45) }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, g: null, legs: [], chase: false, had: false, legT: 0 };
     // Heads for a spot, steering round the clutter. Carrying a goal it goes straight in the last stretch: the spot may be hard against something on purpose
     const to = (x, z) => {
       const pp = p.mesh.position, rad = p.carry ? 2.6 : PLAYER_R + 0.3, t = p.carry ? { x, z } : fixTarget(x, z, rad);
@@ -1278,6 +1355,13 @@
       return f.z * -Math.sign(g.home.z) < 0.5 || clear(m.x + f.x * 3.5, m.z + f.z * 3.5) <= 0;
     };
 
+    // Where the ball is, or where it will come down if it's in the air (it chases the drop, not the shadow)
+    function landSpot() {
+      const bp = ball.position;
+      if (bp.y < BALL_R + 0.5 && ballV.y < 3) return { x: bp.x, z: bp.z };
+      const t = (ballV.y + Math.sqrt(ballV.y * ballV.y + 2 * G * (bp.y - BALL_R))) / G;
+      return { x: clamp(bp.x + ballV.x * t, -GW, GW), z: clamp(bp.z + ballV.z * t, -GL, GL) };
+    }
     k.cancel = () => { if (k.state === 'haul') endHaul(); };
     k.reset = () => {
       k.state = 'attack'; k.pause = 0.8; k.shotIn = -1; k.had = false; k.stuck = 0; k.jam = 0; k.back = 0; k.bd = Infinity; k.charge = 0;
@@ -1312,22 +1396,28 @@
         && (bp.x - pp.x) * (m.x - bp.x) + (bp.z - pp.z) * (m.z - bp.z) > 0) k.shotIn = rnd(0.05, 0.2);
     }
 
+    // Usually a drive. Over Red when he stands in the way, from a distance now and then, and every so often a daft over-ambitious chip at the side fence.
     function shoot() {
-      const a = toWorld(opp, rnd(-1, 1) * (PX - 1.3), MOUTH), bp = ball.position;
+      const a = toWorld(opp, rnd(-1, 1) * (PX - 1.3), MOUTH), bp = ball.position, pp = other.mesh.position;
+      const dm = Math.hypot(a.x - bp.x, a.z - bp.z) || 1, ux = (a.x - bp.x) / dm, uz = (a.z - bp.z) / dm, rx = pp.x - bp.x, rz = pp.z - bp.z, along = rx * ux + rz * uz;
+      const wall = along > 1.5 && along < dm - 1 && Math.abs(rx * uz - rz * ux) < 3.5;   // Red is between the ball and the net
+      let tx = a.x, tz = a.z, chip = false;
+      if (k.cd.silly <= 0 && Math.random() < 0.3) { k.cd.silly = rnd(40, 70); chip = true; tx = bp.x + (bp.x > 0 ? -24 : 24); tz = bp.z; }
+      else if (dm > 11 && Math.random() < (wall ? 0.7 : dm > 15 ? 0.3 : 0)) { chip = true; tx = bp.x + ux * (dm - 2.5) / LAND_K; tz = bp.z + uz * (dm - 2.5) / LAND_K; }   // lands just short and bounces in
       const err = Math.random() < 0.3 ? rnd(-0.35, 0.35) : rnd(-0.07, 0.07), c = Math.cos(err), sn = Math.sin(err);
-      const dx = a.x - bp.x, dz = a.z - bp.z;
-      if (kick(p, bp.x + dx * c - dz * sn, bp.z + dx * sn + dz * c)) shotChk = 1.6;   // if nothing came of it, blame the wind
+      const dx = tx - bp.x, dz = tz - bp.z;
+      if (kick(p, bp.x + dx * c - dz * sn, bp.z + dx * sn + dz * c, chip)) shotChk = 1.6;   // if nothing came of it, blame the wind
     }
 
     // "I'm in goal!": stand in front of its own net, shuffle along the line after a slow ball, rush out to bat it away, and guess a side (often wrong) when it's shot
     function keep() {
-      const b = k.seen, bp = ball.position, pp = p.mesh.position, mw = toWorld(own, 0, MOUTH), l = toLocal(own, b.x, b.z), slow = Math.hypot(ballV.x, ballV.z) < 6;
+      const b = k.seen, bp = ball.position, pp = p.mesh.position, mw = toWorld(own, 0, MOUTH), l = toLocal(own, b.x, b.z), slow = Math.hypot(ballV.x, ballV.z) < 6 && bp.y < BALL_R + 0.5;   // a ball in the air or bouncing isn't slow: no rushing out to it
       p.speed = 4.7;
       if (slow) k.dive = null;
       else if (k.dive == null) k.dive = (Math.random() < 0.5 ? 1 : -1) * 2;   // lunges to one side
       if (slow && Math.hypot(b.x - mw.x, b.z - mw.z) < 7) to(b.x, b.z);
-      else { const q = toWorld(own, k.dive ?? clamp(l.x, -1.5, 1.5), MOUTH - 1.8); to(q.x, q.z); }
-      if (Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R < 0.5) kick(p, rnd(-8, 8), 0);
+      else { const q = toWorld(own, k.dive ?? clamp(l.x, -1.5, 1.5), MOUTH - 3.6); to(q.x, q.z); }
+      if (Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R < 0.5 && bp.y < BALL_R + 0.3) kick(p, rnd(-8, 8), 0);   // only balls along the ground: a lob, or a bouncing ball, gets past its hands
     }
 
     // Looks around every so often and may switch to something else
@@ -1394,7 +1484,7 @@
       k.think -= dt;
       if (k.think <= 0) {
         k.think = rnd(0.15, 0.35);
-        k.seen = { x: ball.position.x, z: ball.position.z };
+        k.seen = landSpot();
         if (k.state === 'attack' && !is('notouch') && !is('keeper')) decide();   // no goal moves while nobody may touch the nets
       }
       if (is('keeper')) { k.jam = k.stuck = k.back = k.charge = 0; k.shotIn = -1; return keep(); }
@@ -1421,7 +1511,7 @@
   const kid = makeKid(players[1], players[0]);
 
   // ---- Garden events: Biscuit the dog, a ball over the fence (with the neighbour), and Mum's tea call ----
-  const DOG_R = 0.95, DOG_RUN = 11, DOG_CARRY = 9.5, FLY_V = 18, TEA_T = 240;   // dog size (m) and speeds (m/s); ball speed that can clear the fence; seconds of play before tea
+  const DOG_R = 0.95, DOG_RUN = 11, DOG_CARRY = 9.5, TEA_T = 240;   // dog size (m) and speeds (m/s); seconds of play before tea
   const piece = (parent, geo, col, x, y, z, sx = 1, sy = 1, sz = 1) => {
     const m = new THREE.Mesh(geo, mat(col));
     m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m);
@@ -1568,7 +1658,7 @@
         d.speed = DOG_RUN;
         const t = fixTarget(bp.x + ballV.x * 0.25, bp.z + ballV.z * 0.25, 1);
         d.target = via(pos.x, pos.z, t.x, t.z, 1.3);
-        if (Math.hypot(bp.x - pos.x, bp.z - pos.z) < 1.5 + BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 10) {
+        if (Math.hypot(bp.x - pos.x, bp.z - pos.z) < 1.5 + BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 10 && bp.y < BALL_R + 1) {
           d.has = true; d.state = 'carry'; d.t = Math.max(d.t, 4); d.wp = null; d.path = [];
           S.yap(1);
           say('dogTakes');
@@ -1614,7 +1704,7 @@
     if (d.has) {
       const hd = 2.3 + BALL_R, bp = ball.position, nx = pos.x + Math.sin(d.h) * hd, nz = pos.z + Math.cos(d.h) * hd;
       roll(nx - bp.x, nz - bp.z);
-      bp.x = nx; bp.z = nz; ballV.x = ballV.z = 0;
+      bp.x = nx; bp.z = nz; bp.y = BALL_R; ballV.x = ballV.y = ballV.z = 0;
     }
   }
 
@@ -1638,16 +1728,16 @@
     r.tongue.visible = a > 0.5 || d.lying;
   }
 
-  // Over the fence: a very hard hit on the side or far fence sometimes clears it. Play stops for about 3 s: the ball arcs away, the neighbour pops up
+  // Over the fence: a ball that reaches the side or far fence above the top of it (see step) is gone. Play stops for about 3 s: the ball arcs away, the neighbour pops up
   // behind the fence, grumbles, and lobs it back onto open lawn near where it went out.
   function startFence(ox, oz, nx, nz) {
     const x0 = ox ? ox * GW : clamp(nx, -4, 3), z0 = ox ? clamp(nz, -GL + 3, GL - 6) : -GL;
     const land = openLawn(x0 - ox * 3, z0 - oz * 3, 1) || [0, 0];
-    fence = { t: 0, ox, oz, x0, z0, land: { x: land[0], z: land[1] }, said: false, lobbed: false, sx: 0, sz: 0 };
+    fence = { t: 0, ox, oz, x0, z0, y0: ball.position.y, land: { x: land[0], z: land[1] }, said: false, lobbed: false, sx: 0, sz: 0 };
     phase = 'fence';
     players.forEach(p => { p.target = null; });
     dog.v.x = dog.v.z = 0; dog.target = null;
-    ballV.x = ballV.z = 0; shotChk = 0;
+    ballV.x = ballV.y = ballV.z = 0; shotChk = 0;
     nb.position.set(x0 + ox * 1.0, -3.4, z0 + oz * 1.0); nb.rotation.y = Math.atan2(-ox, -oz);
     toast('The ball went over the fence!');
     S.hit('wood', 30);
@@ -1657,7 +1747,7 @@
     const f = fence, bp = ball.position, t = (f.t += dt), { ox, oz } = f;
     if (t < 0.9) {             // up and over, out of sight
       const u = t / 0.9, s = -BALL_R + 8 * u;
-      bp.set(f.x0 + ox * s, BALL_R + 5 * Math.sin(Math.PI * Math.sqrt(u)), f.z0 + oz * s);
+      bp.set(f.x0 + ox * s, f.y0 + 5 * Math.sin(Math.PI * Math.sqrt(u)), f.z0 + oz * s);
       ball.rotateX(dt * 14);
       ball.visible = u < 0.6;
     } else {
@@ -1677,7 +1767,7 @@
   function endFence() {
     ball.position.set(fence.land.x, BALL_R, fence.land.z);
     ball.visible = true; nb.visible = false; fence = null;
-    ballV.x = ballV.z = 0; fenceCd = 30;
+    ballV.x = ballV.y = ballV.z = 0; fenceCd = 10;   // a second one inside 10 s clips the fence top and bounces back
     goals.forEach(g => { g.prev = toLocal(g, ball.position.x, ball.position.z); });   // a stale position must not read as a goal
     phase = 'play';
   }
@@ -1700,7 +1790,7 @@
   function resetEvents() {
     dogDrop();
     Object.assign(dog, { state: 'gone', lying: false, target: null }); dog.v.x = dog.v.z = 0; dog.mesh.visible = false;
-    fence = null; nb.visible = false; ball.visible = true; ball.position.y = BALL_R;
+    fence = null; nb.visible = false; ball.visible = true; ball.position.y = BALL_R; ballV.y = 0;
     teaOn = teaEnd = false; playT = 0; fenceCd = 0;
   }
 
@@ -1770,7 +1860,7 @@
     rule.id = null; ruleEl.hidden = true; ruleT = rnd(30, 45);
     if (was && announce) say('ruleEnd');
   }
-  function setBall(s) { BALL_R = BALL0 * s; ball.scale.setScalar(s); ball.position.y = BALL_R; }
+  function setBall(s) { BALL_R = BALL0 * s; ball.scale.setScalar(s); ball.position.y = Math.max(ball.position.y, BALL_R); }   // a ball in the air stays up (and drops when it shrinks)
   function chatter(dt) {
     if (dog.state === 'gone' && (dogT -= dt) <= 0 && !rule.id) dogSpawn();   // never while a rule card is up: it waits at the back door
     if (!teaOn && playT >= TEA_T) callTea();
@@ -1811,6 +1901,7 @@
     overlay('Kickabout', `<ul>
       <li><b>Hold</b> your finger down and your red player runs to it.</li>
       <li><b>Tap</b> near the ball to kick it where you tapped. Tap the blue goal at the top to shoot.</li>
+      <li><b>Flick</b> to chip it over the kid!</li>
       <li>Next to a goal? Press <b>Grab goal</b> and push it about: hide yours, block theirs, park it over the ball!</li>
       <li>Run into Blue to knock a goal out of its hands. First to ${WIN} wins.</li>
       <li>The kid makes up rules as it goes. They apply to you both!</li>
@@ -1888,7 +1979,7 @@
     if (players[0].carry) drop(players[0]); else if (grabGoal) grab(players[0], grabGoal);
   });
 
-  // ---- Input: hold to run to your finger, quick tap to kick (or run there if the ball is out of reach) ----
+  // ---- Input: hold to run to your finger, quick tap to drive the ball, quick flick to chip it (or just run there if the ball is out of reach) ----
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -1927,11 +2018,19 @@
     if (players[0].target) { players[0].target.x = hit.x; players[0].target.z = hit.z; }
   });
 
+  let flash = { x: 0, z: 0, t: 0 };   // the ring stays a moment where a chip is meant to land
   function release(e) {
     if (!gesture || e.pointerId !== gesture.id) return;
-    const me = players[0], tap = e.type === 'pointerup' && !gesture.moved && performance.now() - gesture.t0 < TAP_MS;
+    const me = players[0], up = e.type === 'pointerup', ms = performance.now() - gesture.t0, len = Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy);
+    const tap = up && !gesture.moved && ms < TAP_MS, flick = up && !tap && ms < FLICK_MS && len > FLICK_PX && pointerToGround(e);
     me.target = null;
     if (tap && phase === 'play' && !kick(me, gesture.x, gesture.z)) me.target = { x: gesture.x, z: gesture.z };
+    else if (flick && phase === 'play') {   // the swipe's direction on the ground, and how far it goes from how long and how fast it was
+      const ex = hit.x, ez = hit.z, dx = ex - gesture.x, dz = ez - gesture.z, L = Math.hypot(dx, dz) || 1, bp = ball.position;
+      const D = 8 + 17 * (0.6 * clamp((len - FLICK_PX) / 200, 0, 1) + 0.4 * clamp(len / ms / 2.5, 0, 1));
+      if (kick(me, bp.x + dx / L * D, bp.z + dz / L * D, true)) flash = { x: bp.x + dx / L * D * LAND_K, z: bp.z + dz / L * D * LAND_K, t: 0.6 };
+      else me.target = { x: ex, z: ez };
+    }
     gesture = null;
     canvas.classList.remove('dragging');
   }
@@ -1979,6 +2078,7 @@
       n.position.set(lerp(rbuf[a + o], rbuf[b + o], u), lerp(rbuf[a + o + 1], rbuf[b + o + 1], u), lerp(rbuf[a + o + 2], rbuf[b + o + 2], u));
       n.quaternion.fromArray(rbuf, a + o + 3).slerp(qb.fromArray(rbuf, b + o + 3), u);
     });
+    goals.forEach(g => g.mesh.rotation.set(0, 2 * Math.atan2(g.mesh.quaternion.y, g.mesh.quaternion.w), 0));   // read the heading back from the quaternion: three's Euler can turn a half turn into x = z = pi, y = 0, and the game logic reads rotation.y
     const o = RN.length * 7;
     FLAGS.forEach((n, k) => { n.visible = rbuf[(u < 0.5 ? a : b) + o + k] > 0; });
   }
@@ -2045,8 +2145,8 @@
     // Follow the ball, a touch behind it; reduced motion keeps one fixed view of the goal mouth instead
     const m = toWorld(rpGoal, 0, MOUTH);
     if (reduceMotion) { if (rp.first) lookAt.set(m.x, 1, m.z); }
-    else if (rp.first) lookAt.set(ball.position.x, 0.9, ball.position.z);
-    else lookAt.lerp(look.set(ball.position.x, 0.9, ball.position.z), 1 - Math.exp(-7 * dt));
+    else if (rp.first) lookAt.set(ball.position.x, Math.max(0.9, ball.position.y), ball.position.z);
+    else lookAt.lerp(look.set(ball.position.x, Math.max(0.9, ball.position.y), ball.position.z), 1 - Math.exp(-7 * dt));
     rp.first = false;
     const asp = canvas.clientWidth / canvas.clientHeight, zoom = reduceMotion ? 0 : ease(u);
     camera.aspect = asp;
@@ -2080,6 +2180,21 @@
     for (let i = 0; i < n; i++) step(dt / n);
   }
 
+  // The yellow ring and the blob shadow on the ground under the ball (on the pool's water or the flower bed if it is over them), and the pool's splash
+  function ballVisuals(dt) {
+    const bp = ball.position, over = !fence || fence.t >= 1.9;   // not while the ball is over the fence
+    const gy = Math.hypot(bp.x - OBST[3].x, bp.z - OBST[3].z) < OBST[3].r ? 0.36 : Math.abs(bp.x - OBST[2].x) < OBST[2].hx && Math.abs(bp.z - OBST[2].z) < OBST[2].hz ? 0.42 : 0.03, up = Math.max(0, bp.y - BALL_R);
+    ring.visible = phase !== 'replay' && over;
+    ring.position.set(bp.x, gy, bp.z);
+    const pulse = reduceMotion ? 1 : 1 + 0.12 * Math.sin(clock.elapsedTime * 4);
+    ring.scale.set(pulse * BALL_R / BALL0, pulse * BALL_R / BALL0, 1);
+    blob.visible = over && ball.visible;
+    blob.position.set(bp.x, gy - 0.005, bp.z);
+    blob.scale.setScalar(BALL_R * (1 + 0.1 * up));
+    blob.material.opacity = 0.4 / (1 + 0.3 * up);
+    if ((splashT += dt) < 0.8) { splashM.visible = true; splashM.scale.setScalar(1 + splashT * 4); splashM.material.opacity = 0.8 * (1 - splashT / 0.8); } else splashM.visible = false;
+  }
+
   const clock = new THREE.Clock();
   function tick() {
     const dt = Math.min(clock.getDelta(), 0.05);
@@ -2089,13 +2204,10 @@
     updateGrab();
     placeBubble();
     const t = players[0].target;
-    marker.visible = !!t && phase === 'play';
-    if (t) marker.position.set(t.x, 0.04, t.z);
-    ring.visible = phase !== 'replay' && (!fence || fence.t >= 1.9);   // not while the ball is over the fence
-    ring.position.x = ball.position.x;
-    ring.position.z = ball.position.z;
-    const pulse = reduceMotion ? 1 : 1 + 0.12 * Math.sin(clock.elapsedTime * 4);
-    ring.scale.set(pulse * BALL_R / BALL0, pulse * BALL_R / BALL0, 1);
+    flash.t -= dt;
+    marker.visible = (!!t || flash.t > 0) && phase === 'play';
+    if (t || flash.t > 0) marker.position.set((t || flash).x, 0.04, (t || flash).z);
+    ballVisuals(dt);
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
   }
