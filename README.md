@@ -50,6 +50,14 @@ It chases the ball, dribbles at your net and shoots when the mouth is open. It r
   - **Giant ball** (15 s): the ball is 1.6 times bigger (twice would not fit through the goal mouth) and rolls only about half as far.
 - When a timed rule runs out the kid says so ("OK that rule's finished."). At the end of a match it has a last word ("Best of seven?!" or "I WIN! I WIN!").
 
+## Garden events
+
+Three things interrupt the match, all in `index.html` (the kid's new lines are in `SAY`).
+
+- **Biscuit the dog**: a scruffy light-brown dog bursts in from the patio after 45-75 s of play, then every 60-90 s, but never while a rule card is showing (it waits at the back door). He chases the ball (faster than the kid) and trots off with it just in front of his nose, dodging away from whoever is nearest and sometimes making a run through a goal mouth. **Run into him (or kick the ball) and he drops it.** If he pushes it into a net it counts for whoever was attacking that net ("Biscuit scored for you!"). After 10-15 s he loses interest, flops on his back in a sunny spot out of the way, then trots back to the house.
+- **Over the fence**: a very hard hit (over 22 m/s, roughly a kick from within five metres) on a side or the far fence flies over the top about a third of the time. Play stops for about 3 s: the neighbour pops up behind the fence ("Is this yours AGAIN?") and lobs the ball back to open lawn near where it went out. It happens at most once every 30 s.
+- **Tea time**: after 4 minutes of actual play (goal banners and stoppages don't count) Mum calls "Tea's ready!" from the house and the next goal ends the match, whoever scores it. It takes over the rule card (a "next goal wins" rule already running is the same thing). Five goals first still wins as normal. **New game** and **Play again** reset all of it.
+
 ## Notes
 
 - Built with [three.js](https://threejs.org/) r128, loaded from cdnjs.
