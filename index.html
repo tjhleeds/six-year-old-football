@@ -41,10 +41,11 @@
     padding: 6px 12px;
     border-radius: 6px;
     font-weight: 800;
-    font-size: 20px;
-    letter-spacing: 0.08em;
+    font-size: clamp(15px, 4.6vw, 20px);
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     line-height: 1.2;
+    white-space: nowrap;
   }
   button {
     min-height: 44px; min-width: 44px;
@@ -58,8 +59,13 @@
     cursor: pointer;
   }
   button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  #newgame { pointer-events: auto; }
-  #newgame:hover { background: rgba(10, 22, 15, 0.9); }
+  .hudr { display: flex; gap: 8px; }
+  #newgame, #mute { pointer-events: auto; }
+  #newgame { padding: 0 12px; font-size: 16px; white-space: nowrap; }
+  #newgame:hover, #mute:hover { background: rgba(10, 22, 15, 0.9); }
+  #mute { display: grid; place-items: center; padding: 0; }
+  #mute svg { width: 24px; height: 24px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  #mute[aria-pressed="true"] .waves, #mute[aria-pressed="false"] .x { display: none; }
   .grab {
     position: fixed; left: 50%; transform: translateX(-50%);
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -127,7 +133,10 @@
 <div id="stage"><canvas id="c" aria-label="3D back garden with a football and two small goals. Press and hold to run, tap to kick, and use the Grab goal button to push a goal around."></canvas></div>
 <header class="hud">
   <div class="brand" id="score" aria-live="polite"></div>
-  <button id="newgame" type="button">New game</button>
+  <div class="hudr">
+    <button id="mute" type="button" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" stroke="none"/><path class="waves" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" fill="none"/><path class="x" d="M16 9.5l5 5M21 9.5l-5 5" fill="none"/></svg></button>
+    <button id="newgame" type="button">New game</button>
+  </div>
 </header>
 <div class="banner" id="banner" hidden></div>
 <div class="rule" id="rule" hidden><small id="ruleLabel">NEW RULE:</small><span id="ruleText"></span><i id="ruleBar"><b></b></i></div>
@@ -690,8 +699,116 @@
 
   const ballV = { x: 0, z: 0 };
 
-  // ---- Characters: toy-like people from a handful of primitives. Built at grown-up size (about 3.7 m, a touch bigger than life so they read from the high camera); the kid is the same rig
-  // scaled to 60% of his height with a big head and chunkier limbs. Local +z is "forward" (arms and legs swing about x: negative = forward). ----
+  // ---- Sound: everything is synthesised with Web Audio (no files). The context is made on the first touch (browsers need a gesture); a compressor on the bus
+  // keeps overlapping sounds from clipping. Each S.x(...) below is fire-and-forget and can never throw into the game. ----
+  const VOL = 0.7;   // master volume: modest, the phone's own volume does the rest
+  let ac = null, out = null, master = null, noiseBuf = null, muted = false;
+  try { muted = localStorage.getItem('kickabout-muted') === '1'; } catch (e) {}   // storage can be blocked: sound on by default
+  function chain(ctx) {   // compressor -> master volume -> speakers
+    const comp = ctx.createDynamicsCompressor(), m = ctx.createGain();
+    comp.threshold.value = -18; comp.knee.value = 10; comp.ratio.value = 10; comp.attack.value = 0.008; comp.release.value = 0.15;
+    m.gain.value = muted ? 0 : VOL;
+    comp.connect(m); m.connect(ctx.destination);
+    return { comp, m };
+  }
+  function initAudio() {
+    if (ac && ac.state === 'running') return;
+    try {
+      if (!ac) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        ac = new AC();
+        ({ comp: out, m: master } = chain(ac));
+      }
+      ac.resume().catch(() => {});
+    } catch (e) { ac = null; }
+  }
+  ['pointerdown', 'pointerup', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, initAudio, { capture: true, passive: true }));
+
+  // A pitched note: osc (-> filter) -> envelope. o: f1 = end pitch, fc/ft/q = filter, a = attack, hold = fraction held before the decay, vib = [Hz, depth Hz]
+  function tone(type, f0, t, dur, vol, o = {}) {
+    const t0 = ac.currentTime + t, osc = ac.createOscillator(), g = ac.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(f0, t0);
+    if (o.f1) osc.frequency.exponentialRampToValueAtTime(o.f1, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(vol, t0 + (o.a || 0.005));
+    if (o.hold) g.gain.setValueAtTime(vol, t0 + dur * o.hold);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    let n = osc;
+    if (o.fc) { const f = ac.createBiquadFilter(); f.type = o.ft || 'bandpass'; f.frequency.value = o.fc; f.Q.value = o.q || 1; osc.connect(f); n = f; }
+    if (o.vib) { const l = ac.createOscillator(), d = ac.createGain(); l.frequency.value = o.vib[0]; d.gain.value = o.vib[1]; l.connect(d); d.connect(osc.frequency); l.start(t0); l.stop(t0 + dur + 0.02); }
+    n.connect(g); g.connect(out);
+    osc.start(t0); osc.stop(t0 + dur + 0.02);
+  }
+  // A burst of filtered noise. o: fc1 = end filter frequency, a = attack
+  function noise(type, fc, q, t, dur, vol, o = {}) {
+    const t0 = ac.currentTime + t, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    if (!noiseBuf) { noiseBuf = ac.createBuffer(1, 44100, 44100); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    src.buffer = noiseBuf;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(fc, t0);
+    if (o.fc1) f.frequency.exponentialRampToValueAtTime(o.fc1, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(vol, t0 + (o.a || 0.003)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(out);
+    src.start(t0, Math.random() * 0.4, dur + 0.02);
+  }
+  const bell = (f, t, dur, vol) => [[1, 1, 1], [2.76, 0.5, 0.6], [5.4, 0.25, 0.35]].forEach(([r, v, d]) => tone('sine', f * r, t, dur * d, vol * v));   // inharmonic partials: a metallic ring
+  const horn = (f, t, dur, f1) => tone('sawtooth', f, t, dur, 0.5, { f1, fc: f * 2, q: 1.5, a: 0.015, hold: 0.6, vib: [6, f * 0.012] });   // a kazoo-ish party horn
+  const peep = (t, dur) => { tone('sine', 2900, t, dur, 0.28, { a: 0.01, hold: 0.85, vib: [38, 260] }); noise('bandpass', 3300, 3, t, dur, 0.12, { a: 0.01 }); };   // pea whistle: a fast trill plus a little breath
+  const VOICES = {   // type, base pitch (Hz), scale steps, formant filters, volume, syllable gap, note length, glide
+    kid: { type: 'sawtooth', base: 420, steps: [0, 2, 4, 7, 9, 12], fc: [900, 1400, 2200], vol: 0.9, gap: 0.085, len: 0.07, glide: 1.08 },
+    nb: { type: 'sawtooth', base: 85, steps: [0, 2, 3, -2], fc: [350, 500, 700], vol: 1.1, gap: 0.12, len: 0.11, glide: 0.88 },
+    mum: { type: 'triangle', base: 230, steps: [0, 2, 4, 5, 7], fc: [700, 1100, 1600], vol: 1.9, gap: 0.095, len: 0.085, glide: 1.05 },
+  };
+  const gated = {};
+  const gate = (k, ms) => { const n = performance.now(); if (n - (gated[k] || -1e9) < ms) return false; gated[k] = n; return true; };
+  const snd = {
+    kick(p = 1) { tone('sine', 200, 0, 0.14, 0.9 * (0.4 + 0.6 * p), { f1: 50 + 30 * p }); noise('lowpass', 1500, 0.7, 0, 0.05, 0.6 * p); },   // thump: a falling sine and a puff of low noise
+    tap(v) { if (gate('tap', 100)) { tone('sine', 520, 0, 0.05, 0.4 * clamp(v / 12, 0.3, 1), { f1: 300 }); noise('bandpass', 1800, 1, 0, 0.02, 0.15); } },
+    hit(kind, v) {   // the ball against something: wood (fence, tree), shed (hollow), soft (flower bed, net), pool (plop), post (metal)
+      if (!gate('hit' + kind, 70)) return;
+      const vol = clamp(v / 20, 0.25, 1);
+      if (kind === 'wood') { tone('triangle', 330, 0, 0.09, 0.8 * vol, { f1: 170 }); noise('bandpass', 1100, 6, 0, 0.07, 1.2 * vol); }
+      else if (kind === 'shed') { tone('sine', 150, 0, 0.22, 0.9 * vol, { f1: 85 }); noise('bandpass', 220, 8, 0, 0.14, 1.4 * vol); }
+      else if (kind === 'post') bell(1900, 0, 0.3, 0.4 * vol);
+      else if (kind === 'pool') tone('sine', 300, 0, 0.12, 0.7 * vol, { f1: 750 });
+      else { tone('sine', 110, 0, 0.09, 0.7 * vol, { f1: 70 }); noise('lowpass', 700, 0.5, 0, 0.09, 0.6 * vol); }
+    },
+    swish() { noise('bandpass', 5000, 0.8, 0, 0.45, 0.6, { fc1: 1800, a: 0.06 }); },   // a goal in the net: a rustle sweeping down
+    cheer(d = 0) { horn(523, d, 0.11); horn(659, d + 0.11, 0.11); horn(784, d + 0.22, 0.11); horn(1047, d + 0.34, 0.55); },   // up the C major arpeggio
+    toot(d = 0) { horn(392, d, 0.09); horn(392, d + 0.12, 0.09); horn(523, d + 0.26, 0.5, 587); },   // toot-toot-toooot with a cheeky whoop at the end
+    bell() { bell(1175, 0.2, 1.1, 0.4); bell(1175, 0.55, 1.1, 0.4); },   // dinner bell, ding-ding
+    chime() { tone('triangle', 784, 0, 0.1, 0.3); bell(1047, 0.1, 0.55, 0.3); },   // ta-da
+    whistle(long) { if (long) peep(0, 0.9); else { peep(0, 0.12); peep(0.19, 0.17); } },
+    babble(text, who, delay = 0) {   // one blip per syllable: a buzzy note through a vowel-ish bandpass, at random pitches (Animal Crossing style)
+      const v = VOICES[who], words = text.toLowerCase().split(/\s+/);
+      let t = delay, n = 0;
+      for (const w of words) {
+        const syl = clamp((w.match(/[aeiouy]+/g) || []).length, 1, 4);
+        for (let i = 0; i < syl && n < 18; i++, n++) {
+          const f = v.base * Math.pow(2, pick(v.steps) / 12) * (w.endsWith('?') && i === syl - 1 ? 1.3 : 1);
+          tone(v.type, f, t, v.len, 0.6 * v.vol, { f1: f * v.glide, fc: pick(v.fc), q: 3, a: 0.01 });
+          t += v.gap * rnd(0.9, 1.2);
+        }
+        t += v.gap * 0.5;
+      }
+    },
+    yap(n) { for (let i = 0; i < n; i++) { const f = 620 * rnd(0.9, 1.1); tone('sawtooth', f, i * 0.17, 0.11, 0.5, { f1: f * 0.5, fc: 1100, q: 2, a: 0.01 }); noise('bandpass', 1500, 2, i * 0.17, 0.06, 0.15); } },   // wuff wuff
+    clatter() { tone('sine', 140, 0, 0.07, 0.5, { f1: 90 }); for (let i = 0; i < 7; i++) noise('bandpass', rnd(1800, 5500), 7, rnd(0, 0.22), 0.02, 0.7); },   // a rattle of frame and net
+  };
+  const S = {};
+  for (const k in snd) S[k] = (...a) => { if (ac && !muted && ac.state !== 'closed') try { snd[k](...a); } catch (e) {} };
+  const muteBtn = document.getElementById('mute');
+  function setMuted(m) {
+    muted = m;
+    muteBtn.setAttribute('aria-pressed', m);
+    muteBtn.setAttribute('aria-label', m ? 'Unmute' : 'Mute');
+    if (master) master.gain.setTargetAtTime(m ? 0 : VOL, ac.currentTime, 0.02);
+    try { localStorage.setItem('kickabout-muted', m ? '1' : '0'); } catch (e) {}
+  }
+  muteBtn.addEventListener('click', () => setMuted(!muted));
+  setMuted(muted);
+
+  // ---- Characters: toy-like people from a handful of primitives. Built at grown-up size, then scaled up (k: 1.4x the dad, 1.6x the kid, like the ball) so they read from the high camera; the kid is the same rig
+  // at 60% of his height with a big head and chunkier limbs. Local +z is "forward" (arms and legs swing about x: negative = forward). ----
   const mats = {};
   const mat = col => mats[col] || (mats[col] = new THREE.MeshLambertMaterial({ color: C(col) }));
   const numMat = txt => new THREE.MeshBasicMaterial({ transparent: true, map: canvasTex(64, 64, (g, w, h) => {
@@ -699,9 +816,9 @@
   }) });
   const ringGeo = new THREE.RingGeometry(0.92, 1.08, 40), discGeo = new THREE.CircleGeometry(0.92, 40);
   function makeChar(o) {
-    const { s, fat = 1, hs = 1, arm = 1 } = o, R = 0.48 * hs;
+    const { s, k, fat = 1, hs = 1, arm = 1 } = o, R = 0.48 * hs;
     const root = new THREE.Group(), rig = new THREE.Group(), body = new THREE.Group();
-    rig.scale.setScalar(s); root.add(rig); rig.add(body);
+    rig.scale.setScalar(s * k); root.add(rig); rig.add(body);
     const part = (parent, geo, col, x, y, z, shadow = true) => {
       const m = new THREE.Mesh(geo, col.isMaterial ? col : mat(col));
       m.position.set(x, y, z); m.castShadow = shadow; parent.add(m);
@@ -711,7 +828,7 @@
     // A blob of team colour and a white ring under the feet so they stand out on the lawn
     const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: C(o.shirt), transparent: true, opacity: 0.3, depthWrite: false }));
     const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false }));
-    [disc, ring].forEach(m => { m.rotation.x = -Math.PI / 2; m.position.y = 0.025; root.add(m); });
+    [disc, ring].forEach(m => { m.rotation.x = -Math.PI / 2; m.position.y = 0.025; m.scale.setScalar(1.4); root.add(m); });
     const hips = [1, -1].map(sx => {   // pivots: left (+x) first
       const h = new THREE.Group();
       h.position.set(sx * 0.3, 0.95, 0); body.add(h);
@@ -743,11 +860,11 @@
       part(head, sph(R * 1.07, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), o.hair, 0, R * 0.02, -R * 0.08).rotation.x = -0.55;
       part(head, new THREE.ConeGeometry(R * 0.18, R * 0.55, 6), o.hair, R * 0.1, R * 1.12, -R * 0.2).rotation.set(-0.4, 0, 0.3);
     }
-    return { root, rig, body, head, hips, arms, stride: o.stride, seed: Math.random() * 6, top: s * (2.1 + 2 * R) + 0.25 };
+    return { root, rig, body, head, hips, arms, k, stride: o.stride, seed: Math.random() * 6, top: s * k * (2.1 + 2 * R) + 0.25 };
   }
   const CHARS = {
-    red: { s: 1.15, shirt: TEAMS.red.color, shorts: '#2d2f3a', skin: '#e8b48a', nose: '#d99b72', hair: '#4a3322', shoe: '#2a2a30', cap: '#f4f1e8', num: '10', stride: 1.5 },
-    blue: { s: 0.68, fat: 1.15, hs: 1.4, arm: 1.2, eyes: 0.19, shirt: TEAMS.blue.color, shorts: '#f2f2ee', skin: '#f3c3a0', nose: '#e5a47f', hair: '#e0a030', shoe: '#ffffff', num: '7', stride: 2.2 },
+    red: { s: 1.15, k: 1.4, shirt: TEAMS.red.color, shorts: '#2d2f3a', skin: '#e8b48a', nose: '#d99b72', hair: '#4a3322', shoe: '#2a2a30', cap: '#f4f1e8', num: '10', stride: 1.5 },
+    blue: { s: 0.68, k: 1.6, fat: 1.15, hs: 1.4, arm: 1.2, eyes: 0.19, shirt: TEAMS.blue.color, shorts: '#f2f2ee', skin: '#f3c3a0', nose: '#e5a47f', hair: '#e0a030', shoe: '#ffffff', num: '7', stride: 2.2 },
   };
   const players = ['red', 'blue'].map(team => {
     const rig = makeChar(CHARS[team]), mesh = rig.root;
@@ -816,7 +933,7 @@
     r.hips[0].rotation.x = s.lx; r.hips[1].rotation.x = s.rx;
     r.arms.forEach((m, i) => m.rotation.set(s.ax[i], 0, (i ? -1 : 1) * s.az[i]));
     r.body.position.y = s.by; r.body.rotation.set(s.brx, s.bry, s.brz); r.body.scale.y = 1 + 0.018 * br * (1 - a);
-    r.head.rotation.set(s.hx, s.hy, 0); r.rig.position.z = s.oz;
+    r.head.rotation.set(s.hx, s.hy, 0); r.rig.position.z = s.oz * r.k;
   }
 
   // Goal-local <-> world, matching three.js rotation about y
@@ -832,12 +949,14 @@
 
   function drop(p) {
     if (!p.carry) return;
+    if (phase === 'play') S.clatter();
     p.carry.carrier = null;
     p.carry = null;
   }
   function grab(p, g) {
     if (g.carrier || p.carry || is('notouch')) return;
     g.carrier = p; p.carry = g;
+    S.clatter();
     say(p.team === 'red' ? 'redGrab' : g.owner === 'blue' ? 'kidGrabOwn' : 'kidGrabYours');
     const pp = p.mesh.position, gp = g.mesh.position, f = facing(g);
     // Grabbed from the mouth side: spin it so the mouth faces away from the player (they push from the back)
@@ -872,6 +991,7 @@
     p.passBall = true;                                  // don't let the ball bounce off its own kicker
     p.kickCd = KICK_CD;
     p.fx.kick = KICK_T; p.fx.look = 0.45; p.fx.lookA = Math.atan2(dx, dz);
+    S.kick();
     return true;
   }
 
@@ -981,7 +1101,10 @@
       const w = toWorld(g, l.x + dx / d * (R - d), l.z + dz / d * (R - d));
       pos.x = w.x; pos.z = w.z;
       const nx = (dx * c + dz * s) / d, nz = (-dx * s + dz * c) / d, vn = ballV.x * nx + ballV.z * nz;
-      if (vn < 0) { ballV.x -= 1.1 * vn * nx; ballV.z -= 1.1 * vn * nz; }   // restitution 0.1: the net soaks it up
+      if (vn < 0) {
+        if (vn < -2.5) S.hit(x0 === x1 && l.z - dz < MOUTH + 0.4 ? 'post' : 'soft', -vn);   // the posts ring, the net just thuds
+        ballV.x -= 1.1 * vn * nx; ballV.z -= 1.1 * vn * nz;   // restitution 0.1: the net soaks it up
+      }
     }
   }
 
@@ -992,7 +1115,10 @@
       if (!h) continue;
       bp.x += h.nx * h.pen; bp.z += h.nz * h.pen;
       const vn = ballV.x * h.nx + ballV.z * h.nz;
-      if (vn < 0) { ballV.x -= (1 + BOUNCE) * vn * h.nx; ballV.z -= (1 + BOUNCE) * vn * h.nz; }
+      if (vn < 0) {
+        if (vn < -2.5) S.hit(['shed', 'wood', 'soft', 'pool'][OBST.indexOf(o)], -vn);
+        ballV.x -= (1 + BOUNCE) * vn * h.nx; ballV.z -= (1 + BOUNCE) * vn * h.nz;
+      }
     }
   }
 
@@ -1013,9 +1139,9 @@
     if (ballV.x || ballV.z) {
       let nx = bp.x + ballV.x * dt, nz = bp.z + ballV.z * dt;
       const side = Math.abs(nx) > limX;
-      if ((side || nz < -limZ) && phase === 'play' && fenceCd <= 0 && Math.hypot(ballV.x, ballV.z) > FLY_V && Math.random() < 0.35) return startFence(side ? Math.sign(nx) : 0, side ? 0 : -1, nx, nz);
-      if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; ballV.x *= -BOUNCE; }
-      if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; ballV.z *= -BOUNCE; }
+      if ((side || nz < -limZ) && phase === 'play' && fenceCd <= 0 && Math.hypot(ballV.x, ballV.z) > FLY_V && Math.random() < 0.4) return startFence(side ? Math.sign(nx) : 0, side ? 0 : -1, nx, nz);
+      if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; if (Math.abs(ballV.x) > 2.5) S.hit('wood', Math.abs(ballV.x)); ballV.x *= -BOUNCE; }
+      if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; if (Math.abs(ballV.z) > 2.5) S.hit('wood', Math.abs(ballV.z)); ballV.z *= -BOUNCE; }
       roll(nx - bp.x, nz - bp.z);
       bp.x = nx; bp.z = nz;
       const f = Math.exp(-BALL_DRAG * (is('giant') ? 2 : 1) * dt);   // a giant ball rolls half as far
@@ -1046,7 +1172,7 @@
       const nx = dx / d, nz = dz / d;
       bp.x = pp.x + nx * min; bp.z = pp.z + nz * min;
       const closing = (p.v.x - ballV.x) * nx + (p.v.z - ballV.z) * nz;
-      if (closing > 0) { ballV.x += PUSH * closing * nx; ballV.z += PUSH * closing * nz; }
+      if (closing > 0) { ballV.x += PUSH * closing * nx; ballV.z += PUSH * closing * nz; if (closing > 1.5) S.tap(closing); }
     }
     bounceBall();
     bp.x = clamp(bp.x, -limX, limX); bp.z = clamp(bp.z, -limZ, limZ);
@@ -1276,7 +1402,7 @@
   const kid = makeKid(players[1], players[0]);
 
   // ---- Garden events: Biscuit the dog, a ball over the fence (with the neighbour), and Mum's tea call ----
-  const DOG_R = 0.95, DOG_RUN = 11, DOG_CARRY = 9.5, FLY_V = 22, TEA_T = 240;   // dog size (m) and speeds (m/s); ball speed that can clear the fence; seconds of play before tea
+  const DOG_R = 0.95, DOG_RUN = 11, DOG_CARRY = 9.5, FLY_V = 18, TEA_T = 240;   // dog size (m) and speeds (m/s); ball speed that can clear the fence; seconds of play before tea
   const piece = (parent, geo, col, x, y, z, sx = 1, sy = 1, sz = 1) => {
     const m = new THREE.Mesh(geo, mat(col));
     m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m);
@@ -1287,7 +1413,7 @@
   // Biscuit: a scruffy light-brown dog built like the people (toy primitives, +z forward). flip is the body pivot so he can roll onto his back.
   function makeDog() {
     const root = new THREE.Group(), flip = new THREE.Group(), head = new THREE.Group();
-    root.scale.setScalar(1.1); root.add(flip); flip.add(head); head.position.set(0, 0.4, 0.8);
+    root.scale.setScalar(1.65); root.add(flip); flip.add(head); head.position.set(0, 0.4, 0.8);
     const fur = '#c8955a', pale = '#ead2a6', dark = '#7a4b25', tuft = '#a9763f';
     piece(flip, ball8(0.5), fur, 0, 0, 0, 0.78, 0.72, 1.15);
     piece(flip, ball8(0.3), pale, 0, -0.1, 0.45, 1, 0.9, 1);
@@ -1367,6 +1493,7 @@
     Object.assign(d, { state: 'enter', has: false, cd: 0, t: rnd(10, 15), life: 0, wp: null, path: [], jam: 0, lying: false, flip: 0, hop: 0, target: null });
     d.mesh.position.set(rnd(-3, 3), 0, HZ - 2); d.v.x = 0; d.v.z = -DOG_RUN; d.h = PI; d.mesh.visible = true;
     toast("Biscuit's on the pitch!");
+    S.yap(2);
     say('dogIn');
   }
   function dogDrop(by) {   // by: the player who bumped or kicked it loose, or nobody
@@ -1377,6 +1504,7 @@
     if (by) {
       const bp = ball.position, q = by.mesh.position, l = Math.hypot(bp.x - q.x, bp.z - q.z) || 1;
       ballV.x = (bp.x - q.x) / l * 8; ballV.z = (bp.z - q.z) / l * 8; d.hop = 0.4;
+      S.kick(0.3);
     }
   }
   function dogRest() {
@@ -1423,6 +1551,7 @@
         d.target = via(pos.x, pos.z, t.x, t.z, 1.3);
         if (Math.hypot(bp.x - pos.x, bp.z - pos.z) < 1.5 + BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 10) {
           d.has = true; d.state = 'carry'; d.t = Math.max(d.t, 4); d.wp = null; d.path = [];
+          S.yap(1);
           say('dogTakes');
         }
         break;
@@ -1464,7 +1593,7 @@
       }
     }
     if (d.has) {
-      const hd = 1.5 + BALL_R, bp = ball.position, nx = pos.x + Math.sin(d.h) * hd, nz = pos.z + Math.cos(d.h) * hd;
+      const hd = 2.3 + BALL_R, bp = ball.position, nx = pos.x + Math.sin(d.h) * hd, nz = pos.z + Math.cos(d.h) * hd;
       roll(nx - bp.x, nz - bp.z);
       bp.x = nx; bp.z = nz; ballV.x = ballV.z = 0;
     }
@@ -1502,6 +1631,7 @@
     ballV.x = ballV.z = 0; shotChk = 0;
     nb.position.set(x0 + ox * 1.0, -3.4, z0 + oz * 1.0); nb.rotation.y = Math.atan2(-ox, -oz);
     toast('The ball went over the fence!');
+    S.hit('wood', 30);
     say('overFence');
   }
   function fenceStep(dt) {
@@ -1544,6 +1674,7 @@
       ruleEl.hidden = false;
     }
     toast("Tea's ready! Next goal wins!");
+    S.bell();
     say('mum', undefined, { x: 0, z: GL + 6, y: 2 });
   }
 
@@ -1572,6 +1703,7 @@
     if (phase === 'overlay' || (!e.force && (T < sayCd || Math.random() > e.p))) return;
     const m = e[mood()], mix = m && Math.random() < 0.6;
     bubbleIn.textContent = line || pick(mix ? m : e.lines);
+    S.babble(bubbleIn.textContent, ev === 'neighbour' ? 'nb' : ev === 'mum' ? 'mum' : 'kid', e.ms > 2500 ? 0.6 : 0);   // long bubbles are rule or tea calls: let the chime / bell go first
     if (mix && mood() === 'sulk' && phase === 'play' && !players[1].carry) pose(players[1], 'stamp', 1.2);   // a sulky line: stamp about briefly
     bubbleEl.hidden = false;
     bubbleIn.style.animation = 'none'; void bubbleIn.offsetWidth; bubbleIn.style.animation = '';   // replay the pop
@@ -1608,6 +1740,7 @@
     ruleFill.parentNode.style.display = r.dur ? '' : 'none';
     ruleFill.style.width = '100%';
     ruleEl.hidden = false;
+    S.chime();
     say('rule_' + r.id);
   }
   function endRule(announce) {
@@ -1647,7 +1780,7 @@
     btn.focus();
   }
 
-  function begin() { ruleT = rnd(20, 35); idleT = rnd(8, 14); dogT = rnd(45, 75); playT = 0; sayCd = 0; phase = 'play'; }
+  function begin() { ruleT = rnd(20, 35); idleT = rnd(8, 14); dogT = rnd(45, 75); playT = 0; sayCd = 0; phase = 'play'; S.whistle(); }
   function restart() { score.red = score.blue = 0; showScore(); kickOff(true); begin(); }
 
   function newGame() {
@@ -1665,6 +1798,7 @@
 
   function goal(team) {
     const pts = is('double') ? 2 : 1, byDog = dog.has;   // the ball was in Biscuit's mouth: it counts for whoever was attacking that goal
+    phase = 'goal';   // before the drops below, so letting go of a net is silent
     dogDrop();
     if (is('nextwins') || teaOn) decided = team;
     teaEnd = teaOn; teaOn = false;
@@ -1673,8 +1807,9 @@
     scorer = team; shotChk = 0;
     showScore();
     players.forEach(p => { drop(p); p.target = null; });
-    phase = 'goal';
     pauseT = 1.6;
+    S.swish();
+    S[team === 'red' ? 'cheer' : 'toot'](0.25);   // just after the swish
     banner.innerHTML = `Goal!<small${byDog ? ' style="font-size:21px"' : ''}>${byDog ? `Biscuit scored for ${team === 'red' ? 'you' : 'the kid'}${decided ? ' and wins' : ''}!` : `${TEAMS[team].name} scores${pts > 1 ? ' double!' : decided ? ' and wins!' : ''}`}</small>`;
     banner.hidden = false;
     say(byDog ? (team === 'blue' ? 'dogKid' : 'dogRed') : team === 'blue' ? 'kidScores' : 'redScores', decided === 'red' && !byDog ? '...fine, it counts.' : undefined);
@@ -1695,9 +1830,11 @@
     const w = decided || (score.red >= WIN ? 'red' : score.blue >= WIN ? 'blue' : null);
     decided = null;
     const tea = teaEnd; teaEnd = false;
+    if (w) S.whistle(true);
     if (w) return overlay(w === 'red' ? 'You win!' : 'The kid wins!', `${tea ? 'Tea time! ' : ''}${w === 'red' ? 'Nice one. Same again?' : 'Cheeky. Fancy a rematch?'}<br><span class="kidsays">${pick(SAY[tea ? (w === 'red' ? 'teaLoses' : 'teaWins') : (w === 'red' ? 'kidLoses' : 'kidWins')].lines)}</span>`, 'Play again', restart);
     kickOff(false);
     phase = 'play';
+    S.whistle();
   }
 
   document.getElementById('newgame').addEventListener('click', newGame);

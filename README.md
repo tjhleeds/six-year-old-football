@@ -30,7 +30,7 @@ A sunny 24 x 46 m back garden, long and thin so it fills a portrait phone. No pi
 
 ## The characters
 
-Red is a grown-up (cap, red shirt, number 10) and Blue is a kid (big head, blond mop, number 7), about 60% of his height. Both are built from a few three.js primitives (about 2,500 triangles for the pair), a touch bigger than life, with a team-coloured disc and white ring under their feet so they stay easy to spot. Collision radii are unchanged.
+Red is a grown-up (cap, red shirt, number 10) and Blue is a kid (big head, blond mop, number 7), about 60% of his height. Both are built from a few three.js primitives (about 2,500 triangles for the pair), built about 1.4x (dad) and 1.6x (kid) bigger than life, like the ball, so they read on a phone, with a team-coloured disc and white ring under their feet so they stay easy to spot. Biscuit is 1.5x. Collision radii are unchanged.
 
 They turn smoothly to face where they are running (or the ball when standing still) and are animated in code: run cycle and body bob, idle breathing, a leg swing on every kick, arms out to the net when carrying one, and a stagger when bumped or knocked off a net. After a goal the kid either jigs or runs a lap with its arms out like an aeroplane (the grown-up holds his head), or the kid sits down in a sulk or stamps its feet when conceding (more likely when 2+ behind). It also stamps for a second after a sulky line. All of this fits inside the goal banner, and with `prefers-reduced-motion` it drops the running about, hopping, sitting and stamping and keeps the basic run.
 
@@ -55,8 +55,18 @@ It chases the ball, dribbles at your net and shoots when the mouth is open. It r
 Three things interrupt the match, all in `index.html` (the kid's new lines are in `SAY`).
 
 - **Biscuit the dog**: a scruffy light-brown dog bursts in from the patio after 45-75 s of play, then every 60-90 s, but never while a rule card is showing (it waits at the back door). He chases the ball (faster than the kid) and trots off with it just in front of his nose, dodging away from whoever is nearest and sometimes making a run through a goal mouth. **Run into him (or kick the ball) and he drops it.** If he pushes it into a net it counts for whoever was attacking that net ("Biscuit scored for you!"). After 10-15 s he loses interest, flops on his back in a sunny spot out of the way, then trots back to the house.
-- **Over the fence**: a very hard hit (over 22 m/s, roughly a kick from within five metres) on a side or the far fence flies over the top about a third of the time. Play stops for about 3 s: the neighbour pops up behind the fence ("Is this yours AGAIN?") and lobs the ball back to open lawn near where it went out. It happens at most once every 30 s.
+- **Over the fence**: a hard hit (over 18 m/s, roughly a kick from within eight metres) on a side or the far fence flies over the top about 40% of the time, so a normal match sees it once or twice. Play stops for about 3 s: the neighbour pops up behind the fence ("Is this yours AGAIN?") and lobs the ball back to open lawn near where it went out. It happens at most once every 30 s.
 - **Tea time**: after 4 minutes of actual play (goal banners and stoppages don't count) Mum calls "Tea's ready!" from the house and the next goal ends the match, whoever scores it. It takes over the rule card (a "next goal wins" rule already running is the same thing). Five goals first still wins as normal. **New game** and **Play again** reset all of it.
+
+## Sound
+
+All of it is synthesised with the Web Audio API (no audio files, no libraries), through a compressor so overlapping sounds don't clip, at a modest master volume. It starts on your first touch (browsers need one). The speaker button in the top bar mutes and unmutes (remembered in `localStorage` if the browser allows it; sound is on by default).
+
+- **Ball**: a soft thump for kicks (louder for harder ones), light taps for dribbling, a wooden knock off the fence and tree, a hollow thunk off the shed, a metallic tink off the posts, a soft thud on the net and the flower bed, a plop off the paddling pool.
+- **Goals**: a net rustle, then a party-horn fanfare when you score or a cheeky toot-toot-toooot when the kid does.
+- **Referee**: two short whistle peeps at kick-off and after each goal, one long peep at full time.
+- **Voices**: every speech bubble comes with a babble of syllable blips, one per syllable: high and squeaky for the kid, a low grumble for the neighbour, medium and warm for Mum.
+- **Other**: yaps from Biscuit when he arrives and when he nabs the ball, a rattle when a net is grabbed or dropped, a "ta-da" when a rule card appears, a dinner bell for tea time.
 
 ## Notes
 
