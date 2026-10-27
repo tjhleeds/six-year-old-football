@@ -633,7 +633,7 @@
 
 
   // ---- Teams and players: one each ----
-  const PLAYER_R = 1.1, PLAYER_H = 1.2;
+  const PLAYER_R = 1.1;
   const RUN = 10, KID_RUN = 8.5, CARRY_K = 0.6, ACCEL = 70;   // top speeds (m/s), carrying speed factor, acceleration (m/s^2)
   const TURN = 3, CARRY_D = PLAYER_R - (-GOAL_DEPTH / 2);     // goal turning speed (rad/s); player-to-goal distance while pushing it from behind
   const KICK = 28, BALL_DRAG = 1.2, PUSH = 1.2;               // a kick rolls KICK / BALL_DRAG = ~23 m; a runner sends the ball off at PUSH x closing speed
@@ -680,16 +680,134 @@
   const mood = () => score.blue - score.red <= -2 ? 'sulk' : score.blue - score.red >= 2 ? 'cocky' : '';
 
   const ballV = { x: 0, z: 0 };
+
+  // ---- Characters: toy-like people from a handful of primitives. Built at grown-up size (about 3.7 m, a touch bigger than life so they read from the high camera); the kid is the same rig
+  // scaled to 60% of his height with a big head and chunkier limbs. Local +z is "forward" (arms and legs swing about x: negative = forward). ----
+  const mats = {};
+  const mat = col => mats[col] || (mats[col] = new THREE.MeshLambertMaterial({ color: C(col) }));
+  const numMat = txt => new THREE.MeshBasicMaterial({ transparent: true, map: canvasTex(64, 64, (g, w, h) => {
+    g.fillStyle = '#fff'; g.font = '800 52px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w / 2, h / 2 + 3);
+  }) });
+  const ringGeo = new THREE.RingGeometry(0.92, 1.08, 40), discGeo = new THREE.CircleGeometry(0.92, 40);
+  function makeChar(o) {
+    const { s, fat = 1, hs = 1, arm = 1 } = o, R = 0.48 * hs;
+    const root = new THREE.Group(), rig = new THREE.Group(), body = new THREE.Group();
+    rig.scale.setScalar(s); root.add(rig); rig.add(body);
+    const part = (parent, geo, col, x, y, z, shadow = true) => {
+      const m = new THREE.Mesh(geo, col.isMaterial ? col : mat(col));
+      m.position.set(x, y, z); m.castShadow = shadow; parent.add(m);
+      return m;
+    };
+    const cyl = (rt, rb, h, n = 10) => new THREE.CylinderGeometry(rt, rb, h, n), sph = (r, w = 12, h = 8, ...a) => new THREE.SphereGeometry(r, w, h, ...a);
+    // A blob of team colour and a white ring under the feet so they stand out on the lawn
+    const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: C(o.shirt), transparent: true, opacity: 0.3, depthWrite: false }));
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false }));
+    [disc, ring].forEach(m => { m.rotation.x = -Math.PI / 2; m.position.y = 0.025; root.add(m); });
+    const hips = [1, -1].map(sx => {   // pivots: left (+x) first
+      const h = new THREE.Group();
+      h.position.set(sx * 0.3, 0.95, 0); body.add(h);
+      part(h, cyl(0.22 * fat, 0.18 * fat, 0.8), o.skin, 0, -0.4, 0);
+      part(h, new THREE.BoxGeometry(0.42 * fat, 0.26, 0.68), o.shoe, 0, -0.85, 0.1);
+      return h;
+    });
+    part(body, cyl(0.52 * fat, 0.56 * fat, 0.55, 12), o.shorts, 0, 1.1, 0).scale.z = 0.78;
+    part(body, cyl(0.6 * fat, 0.52 * fat, 0.95, 12), o.shirt, 0, 1.7, 0).scale.z = 0.72;
+    part(body, new THREE.PlaneGeometry(0.62, 0.62), numMat(o.num), 0, 1.72, -0.445 * fat, false).rotation.y = Math.PI;
+    const arms = [1, -1].map(sx => {
+      const a = new THREE.Group();
+      a.position.set(sx * (0.62 * fat + 0.14), 2.0, 0); body.add(a);
+      part(a, cyl(0.17 * fat, 0.17 * fat, 0.45), o.shirt, 0, -0.2, 0);
+      part(a, cyl(0.13 * fat, 0.12 * fat, 0.5 * arm), o.skin, 0, -0.45 - 0.25 * arm, 0);
+      part(a, sph(0.17 * fat, 8, 6), o.skin, 0, -0.5 - 0.5 * arm, 0);
+      return a;
+    });
+    const head = new THREE.Group();
+    head.position.y = 2.1 + R; body.add(head);
+    part(head, sph(R, 14, 10), o.skin, 0, 0, 0);
+    [1, -1].forEach(sx => part(head, sph(R * (o.eyes || 0.15), 6, 5), '#1b1b22', sx * R * 0.36, R * 0.1, R * 0.9, false));
+    part(head, sph(R * 0.14, 6, 5), o.nose, 0, -R * 0.08, R * 0.98, false);
+    if (o.cap) {   // grown-up: a cap with a peak, a little hair below it at the back
+      part(head, sph(R * 1.1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), o.cap, 0, R * 0.05, 0).rotation.x = -0.2;
+      part(head, new THREE.BoxGeometry(R * 0.9, R * 0.08, R * 0.6), o.shirt, 0, R * 0.4, R * 1.0).rotation.x = 0.12;
+      part(head, sph(R * 0.55, 8, 6), o.hair, 0, -R * 0.12, -R * 0.62);
+    } else {       // kid: a mop of hair tipped back off the face, and a cowlick
+      part(head, sph(R * 1.07, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), o.hair, 0, R * 0.02, -R * 0.08).rotation.x = -0.55;
+      part(head, new THREE.ConeGeometry(R * 0.18, R * 0.55, 6), o.hair, R * 0.1, R * 1.12, -R * 0.2).rotation.set(-0.4, 0, 0.3);
+    }
+    return { root, rig, body, head, hips, arms, stride: o.stride, seed: Math.random() * 6, top: s * (2.1 + 2 * R) + 0.25 };
+  }
+  const CHARS = {
+    red: { s: 1.15, shirt: TEAMS.red.color, shorts: '#2d2f3a', skin: '#e8b48a', nose: '#d99b72', hair: '#4a3322', shoe: '#2a2a30', cap: '#f4f1e8', num: '10', stride: 1.5 },
+    blue: { s: 0.68, fat: 1.15, hs: 1.4, arm: 1.2, eyes: 0.19, shirt: TEAMS.blue.color, shorts: '#f2f2ee', skin: '#f3c3a0', nose: '#e5a47f', hair: '#e0a030', shoe: '#ffffff', num: '7', stride: 2.2 },
+  };
   const players = ['red', 'blue'].map(team => {
-    const geo = new THREE.CylinderGeometry(PLAYER_R, PLAYER_R, PLAYER_H, 32);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: C(TEAMS[team].color), roughness: 0.5 }));
-    const outline = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.BackSide }));   // light rim so they stand out on the lawn
-    outline.scale.set(1.12, 1.06, 1.12);
-    mesh.add(outline);
-    mesh.castShadow = true;
+    const rig = makeChar(CHARS[team]), mesh = rig.root;
     scene.add(mesh);
-    return { mesh, team, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : KID_RUN };
+    return { mesh, rig, team, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : KID_RUN,
+      fx: { t: 0, ph: 0, amp: 0, face: 0, kick: 0, look: 0, lookA: 0, stag: 0, stagD: 1, pose: null } };
   });
+
+  // ---- Procedural animation: run cycle, idle breathing, carrying, kick, stagger, and timed poses (sit, stamp, cheer...) ----
+  const KICK_T = 0.32, lerp = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
+  const stagger = (p, d) => { if (d > p.fx.stag) p.fx.stag = p.fx.stagD = d; };
+  function pose(p, name, dur) {   // reduced motion: no sitting, stamping, jumping or running about
+    if (reduceMotion) name = { sit: 'slump', stamp: null, aero: 'cheer', jump: 'cheer' }[name] ?? name;
+    if (name) p.fx.pose = { name, t: 0, dur };
+  }
+  // Pose targets (a pose only names what it changes); az = arms out from the sides, ax = arms forward (negative) / back, hx = head nod
+  function poseTargets(name, t) {
+    const hop = Math.abs(Math.sin(t * 12)), sw = Math.sin(t * 16);
+    switch (name) {
+      case 'aero': return { az: [1.5, 1.5], ax: [0, 0], brx: 0.3, brz: Math.sin(t * 6) * 0.15 };   // arms out, running about
+      case 'cheer': return { az: [2.7, 2.7], ax: [Math.sin(t * 14) * 0.25, -Math.sin(t * 14) * 0.25], by: reduceMotion ? 0 : hop * 0.45, lx: -0.4 * hop, rx: -0.4 * hop, hx: -0.25 };
+      case 'jump': return { az: [2.7, 2.7], ax: [0, 0], by: hop * 1, lx: -0.5 * hop, rx: -0.5 * hop, hx: -0.25 };
+      case 'sit': return { by: -0.72, lx: -1.5, rx: -1.5, ax: [-0.8, -0.8], az: [0.35, 0.35], brx: 0.2, hx: 0.55, hy: Math.sin(t * 3) * 0.2 };
+      case 'slump': return { hx: 0.55, brx: 0.22, ax: [0.05, 0.05], az: [0.12, 0.12] };
+      case 'stamp': return { lx: -Math.max(0, sw) * 1.1, rx: -Math.max(0, -sw) * 1.1, az: [0.4, 0.4], ax: [0.2, 0.2], hx: 0.35, bry: sw * 0.2, by: -Math.abs(sw) * 0.08 };
+      case 'hands': return { az: [3.45, 3.45], ax: [-0.3, -0.3], hx: 0.2, hy: reduceMotion ? 0 : Math.sin(t * 6) * 0.3, brx: 0.1, lx: 0, rx: 0 };   // hands on head, shaking it
+    }
+  }
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  function animate(p, dt) {
+    const r = p.rig, f = p.fx, pos = p.mesh.position, v = p.v, sp = Math.hypot(v.x, v.z);
+    f.t += dt; f.kick = Math.max(0, f.kick - dt); f.look = Math.max(0, f.look - dt); f.stag = Math.max(0, f.stag - dt);
+    if (f.pose && (f.pose.t += dt) >= f.pose.dur) f.pose = null;
+    const name = f.pose && f.pose.name, w = f.pose ? ease(clamp(Math.min(f.pose.t / 0.18, (f.pose.dur - f.pose.t) / 0.22), 0, 1)) : 0;
+
+    // Face the kick, the goal being pushed, the camera (celebrating, sulking) or the way they're running; stood still, watch the ball
+    let want;
+    if (f.look > 0) want = f.lookA;
+    else if (p.carry) want = Math.atan2(p.carry.mesh.position.x - pos.x, p.carry.mesh.position.z - pos.z);
+    else if (name && name !== 'aero') want = 0;
+    else if (sp > 1) want = Math.atan2(v.x, v.z);
+    else want = Math.atan2(ball.position.x - pos.x, ball.position.z - pos.z);
+    f.face += wrap(want - f.face) * (1 - Math.exp(-(f.look > 0 ? 24 : 13) * dt));
+    p.mesh.rotation.y = f.face;
+
+    f.amp += (Math.min(1, sp / 5) - f.amp) * (1 - Math.exp(-14 * dt));
+    f.ph += sp * dt * r.stride;
+    const a = f.amp, sw = Math.sin(f.ph), br = Math.sin(f.t * 2.6 + r.seed);
+    const s = { lx: sw * 0.95 * a, rx: -sw * 0.95 * a, ax: [-sw * 0.8 * a, sw * 0.8 * a], az: [0.12 + 0.03 * br, 0.12 + 0.03 * br], by: Math.abs(sw) * 0.14 * a,
+      brx: 0.18 * a, bry: sw * 0.1 * a, brz: Math.sin(f.t * 1.3 + r.seed) * 0.03 * (1 - a), hx: 0, hy: 0, oz: 0 };
+    if (p.carry) { s.ax = [-1.4 + sw * 0.08 * a, -1.4 - sw * 0.08 * a]; s.az = [0.14, 0.14]; s.brx = 0.3; s.oz = 0.4; }   // arms out to the net, leaning in, shuffled up to it
+    if (name) {
+      const q = poseTargets(name, f.pose.t);
+      for (const k in q) s[k] = Array.isArray(q[k]) ? q[k].map((x, i) => lerp(s[k][i], x, w)) : lerp(s[k], q[k], w);
+    }
+    if (f.kick > 0) {   // the right leg swings back, then through; the arms counter-swing
+      const u = 1 - f.kick / KICK_T, sn = Math.sin(Math.PI * u);
+      s.rx = u < 0.35 ? lerp(0.8, -1.6, ease(u / 0.35)) : lerp(-1.6, 0, ease((u - 0.35) / 0.65));
+      s.lx *= 0.3; s.ax = [0.9 * sn, -0.6 * sn]; s.brx = -0.15 * sn;
+    }
+    if (f.stag > 0) {   // a wobble backwards with the arms flapping
+      const d = f.stag / f.stagD * (reduceMotion ? 0.3 : 1), fl = Math.sin(f.t * 22) * 0.5 * d;
+      s.brz += Math.sin(f.t * 28) * 0.32 * d; s.brx -= 0.35 * d; s.az = s.az.map(x => x + 1.1 * d); s.ax = [s.ax[0] + fl, s.ax[1] - fl]; s.oz -= 0.3 * d;
+    }
+    r.hips[0].rotation.x = s.lx; r.hips[1].rotation.x = s.rx;
+    r.arms.forEach((m, i) => m.rotation.set(s.ax[i], 0, (i ? -1 : 1) * s.az[i]));
+    r.body.position.y = s.by; r.body.rotation.set(s.brx, s.bry, s.brz); r.body.scale.y = 1 + 0.018 * br * (1 - a);
+    r.head.rotation.set(s.hx, s.hy, 0); r.rig.position.z = s.oz;
+  }
 
   // Goal-local <-> world, matching three.js rotation about y
   function toWorld(g, x, z) {
@@ -719,7 +837,12 @@
   function kickOff(resetGoals) {
     players.forEach(drop);
     if (resetGoals) goals.forEach(g => { g.mesh.position.set(g.home.x, 0, g.home.z); g.mesh.rotation.y = g.home.rot; });
-    players.forEach(p => { p.mesh.position.set(0, PLAYER_H / 2, TEAMS[p.team].kickoff); p.v.x = p.v.z = 0; p.target = null; p.kickCd = 0; });
+    players.forEach(p => {
+      const z = TEAMS[p.team].kickoff;
+      p.mesh.position.set(0, 0, z); p.v.x = p.v.z = 0; p.target = null; p.kickCd = 0;
+      Object.assign(p.fx, { face: z > 0 ? Math.PI : 0, kick: 0, look: 0, stag: 0, pose: null });
+    });
+    kid.celeb = null;
     ball.position.set(0, BALL_R, 0);
     ballV.x = ballV.z = 0;
     shotChk = 0;
@@ -735,6 +858,7 @@
     ballV.x = dx / d * KICK; ballV.z = dz / d * KICK;
     p.passBall = true;                                  // don't let the ball bounce off its own kicker
     p.kickCd = KICK_CD;
+    p.fx.kick = KICK_T; p.fx.look = 0.45; p.fx.lookA = Math.atan2(dx, dz);
     return true;
   }
 
@@ -889,12 +1013,12 @@
     let dx = pb.x - pa.x, dz = pb.z - pa.z, d = Math.hypot(dx, dz);
     const fast = Math.hypot(red.v.x, red.v.z) > 3;
     if (d < 2 * PLAYER_R && d > 0) {
-      if (!bumping && fast) say('bumped');
+      if (!bumping && fast) { say('bumped'); stagger(blue, 0.7); stagger(red, 0.4); }
       bumping = true;
       const push = (2 * PLAYER_R - d) / 2;
       pa.x -= dx / d * push; pa.z -= dz / d * push;
       pb.x += dx / d * push; pb.z += dz / d * push;
-      if (fast) drop(blue);
+      if (fast) { if (blue.carry) stagger(blue, 1); drop(blue); }
     } else bumping = false;
     for (const p of players) {
       const pp = p.mesh.position, min = PLAYER_R + BALL_R;
@@ -1038,7 +1162,7 @@
     // "I'm in goal!": stand in front of its own net, shuffle along the line after a slow ball, rush out to bat it away, and guess a side (often wrong) when it's shot
     function keep() {
       const b = k.seen, bp = ball.position, pp = p.mesh.position, mw = toWorld(own, 0, MOUTH), l = toLocal(own, b.x, b.z), slow = Math.hypot(ballV.x, ballV.z) < 6;
-      p.speed = 6;
+      p.speed = 4.7;
       if (slow) k.dive = null;
       else if (k.dive == null) k.dive = (Math.random() < 0.5 ? 1 : -1) * 2;   // lunges to one side
       if (slow && Math.hypot(b.x - mw.x, b.z - mw.z) < 7) to(b.x, b.z);
@@ -1152,8 +1276,9 @@
   function say(ev, line) {
     const e = SAY[ev];
     if (phase === 'overlay' || (!e.force && (T < sayCd || Math.random() > e.p))) return;
-    const m = e[mood()];
-    bubbleIn.textContent = line || pick(m && Math.random() < 0.6 ? m : e.lines);
+    const m = e[mood()], mix = m && Math.random() < 0.6;
+    bubbleIn.textContent = line || pick(mix ? m : e.lines);
+    if (mix && mood() === 'sulk' && phase === 'play' && !players[1].carry) pose(players[1], 'stamp', 1.2);   // a sulky line: stamp about briefly
     bubbleEl.hidden = false;
     bubbleIn.style.animation = 'none'; void bubbleIn.offsetWidth; bubbleIn.style.animation = '';   // replay the pop
     bubbleUntil = T + (e.ms || 1800) / 1000;
@@ -1166,7 +1291,7 @@
     if (T > bubbleUntil) { bubbleEl.hidden = true; return; }
     const W = canvas.clientWidth, H = canvas.clientHeight, pos = players[1].mesh.position, w = bubbleEl.offsetWidth, h = bubbleEl.offsetHeight;
     const proj = y => { bv.set(pos.x, y, pos.z).project(camera); return [(bv.x + 1) / 2 * W, (1 - bv.y) / 2 * H]; };
-    const [kx, kyHead] = proj(PLAYER_H + 0.3), [, kyFoot] = proj(0);
+    const [kx, kyHead] = proj(players[1].rig.top), [, kyFoot] = proj(0);
     const top = Math.max(hudEl.getBoundingClientRect().bottom, ruleEl.hidden ? 0 : ruleEl.getBoundingClientRect().bottom) + 6;
     const bot = (grabBtn.hidden ? H : grabBtn.getBoundingClientRect().top) - 8;
     const below = kyHead - h - 10 < top, x = clamp(kx - w / 2, 8, W - w - 8), y = clamp(below ? kyFoot + 12 : kyHead - h - 10, top, bot - h);
@@ -1253,6 +1378,16 @@
     banner.innerHTML = `Goal!<small>${TEAMS[team].name} scores${pts > 1 ? ' double!' : decided ? ' and wins!' : ''}</small>`;
     banner.hidden = false;
     say(team === 'blue' ? 'kidScores' : 'redScores', decided === 'red' ? '...fine, it counts.' : undefined);
+    const [red, blue] = players, bp = blue.mesh.position;
+    if (team === 'blue') {   // the kid jigs or runs about with its arms out; the grown-up holds his head
+      pose(red, 'hands', 1.5);
+      if (mood() !== 'cocky' && Math.random() < 0.6) { pose(blue, 'aero', 1.5); if (!reduceMotion) { const a = rnd(0, 6.3); kid.celeb = { a, x: bp.x - Math.cos(a) * 3, z: bp.z - Math.sin(a) * 3 }; } }
+      else pose(blue, 'jump', 1.5);
+    } else {                 // the grown-up cheers; the kid sits down in a sulk, or stamps
+      pose(red, 'cheer', 1.5);
+      if (mood() === 'sulk') pose(blue, Math.random() < 0.6 ? 'sit' : 'stamp', 1.5);
+      else if (Math.random() < 0.3) pose(blue, 'stamp', 1.2);
+    }
   }
 
   function afterGoal() {
@@ -1357,16 +1492,18 @@
     T += dt;
     if (phase === 'goal' && (pauseT -= dt) <= 0) afterGoal();
     if (phase === 'play') { kid.update(dt); chatter(dt); }
+    if (phase === 'goal' && kid.celeb) { const c = kid.celeb; c.a += dt * 2.6; players[1].target = fixTarget(c.x + Math.cos(c.a) * 3, c.z + Math.sin(c.a) * 3, PLAYER_R); }   // aeroplane lap
     const n = Math.ceil(dt / STEP);
     for (let i = 0; i < n; i++) step(dt / n);
   }
 
   const clock = new THREE.Clock();
   function tick() {
-    frame(Math.min(clock.getDelta(), 0.05));
+    const dt = Math.min(clock.getDelta(), 0.05);
+    frame(dt);
+    players.forEach(p => animate(p, dt));
     updateGrab();
     placeBubble();
-    if (phase === 'goal' && scorer === 'blue' && !reduceMotion) players[1].mesh.position.y = PLAYER_H / 2 + Math.abs(Math.sin(T * 12)) * 0.7;   // celebrates
     const t = players[0].target;
     marker.visible = !!t && phase === 'play';
     if (t) marker.position.set(t.x, 0.04, t.z);
