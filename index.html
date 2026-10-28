@@ -717,13 +717,14 @@
   // run: top speed (m/s); react: x thinking and wind-up time; distract: chance of zoning out at each look; spread / wild / wildErr: shot aim error (rad), how often a shot goes wild, and how wild;
   // chip / silly: x how often it chips, and has a daft chip at the fence; range: how far out it shoots (m); defend: x how often it drags its own net out of a shot's way; cheek: x how often it hides yours;
   // rules: x the gap between made-up rules; size: x the kid's height. Keeper rule: keepRun speed, read: chance it guesses the shot's side, lunge: how far it lunges (m), keepReact: s before it commits,
-  // swat: how close the ball must be to its body for it to bat it (m), back: how far off its line it steps back for a lob (m), jump: how high it can reach (m). ----
+  // swat: how close the ball must be to its body for it to bat it (m), back: how far off its line it steps back for a lob (m), jump: how high it can reach (m).
+  // Cheats: cheat: x how often it cheats (rugby, shoelace, shirt pull); out: chance it claims "that was out!" after you score. ----
   const AGES = {
-    4: { name: 'distracted, cheats a LOT', run: 6.6, react: 1.8, distract: 0.12, spread: 0.14, wild: 0.5, wildErr: 0.6, chip: 0.3, silly: 2, range: 14, defend: 1.8, cheek: 1.8, rules: 0.65, size: 0.88,
+    4: { name: 'distracted, cheats a LOT', run: 6.6, react: 1.8, distract: 0.12, spread: 0.14, wild: 0.5, wildErr: 0.6, chip: 0.3, silly: 2, range: 14, defend: 1.8, cheek: 1.8, rules: 0.65, size: 0.88, cheat: 2, out: 0.2,
       keepRun: 5.5, swat: 0.2, read: 0.1, lunge: 4, keepReact: 0, back: 4.2, jump: 1.8 },
-    6: { name: 'the real deal', run: 8.5, react: 1, distract: 0.04, spread: 0.07, wild: 0.3, wildErr: 0.35, chip: 1, silly: 1, range: 20, defend: 1.3, cheek: 1, rules: 1, size: 1,
+    6: { name: 'the real deal', run: 8.5, react: 1, distract: 0.04, spread: 0.07, wild: 0.3, wildErr: 0.35, chip: 1, silly: 1, range: 20, defend: 1.3, cheek: 1, rules: 1, size: 1, cheat: 1, out: 0.03,
       keepRun: 4.7, swat: 0.1, read: 0.22, lunge: 2.5, keepReact: 0, back: 4, jump: 2.1 },
-    8: { name: 'quick feet, no mercy', run: 9.8, react: 0.45, distract: 0.015, spread: 0.02, wild: 0.08, wildErr: 0.25, chip: 1.5, silly: 0.2, range: 26, defend: 0.9, cheek: 0.4, rules: 1.5, size: 1.14,
+    8: { name: 'quick feet, no mercy', run: 9.8, react: 0.45, distract: 0.015, spread: 0.02, wild: 0.08, wildErr: 0.25, chip: 1.5, silly: 0.2, range: 26, defend: 0.9, cheek: 0.4, rules: 1.5, size: 1.14, cheat: 0.2, out: 0,
       keepRun: 5.6, swat: 0.2, read: 0.5, lunge: 1.8, keepReact: 0, back: 4, jump: 2.5 },
   };
   let age = 6, K = AGES[6], rec = {};   // the kid's age and its row; wins and losses per age: { 4: { w, l }, ... }
@@ -767,6 +768,15 @@
     rpKid: { force: 1, ms: 1500, lines: ['Look at THAT!', 'Again! Again!', "That's going on telly!"] },   // commentary at the end of the instant replay
     rpRed: { force: 1, ms: 1500, lines: ['That was offside!', "I wasn't looking!"] },
     rpDog: { force: 1, ms: 1500, lines: ['BISCUIT!!'] },
+    rugby: { force: 1, ms: 1700, lines: ["It's rugby now!", 'Hands are allowed on Tuesdays!', "It's a rugby ball now!"] },   // the cheats: picks the ball up and runs
+    try: { force: 1, ms: 1300, lines: ['TRY!', 'TRY! Five points!'] },
+    handball: { force: 1, ms: 1500, lines: ['Not fair!', "You can't push in rugby!", "I didn't do anything!"] },
+    lace: { force: 1, ms: 1500, lines: ['Wait wait, my shoelace!', 'Time out!', 'Hang on, my shoe!'] },
+    laceTrick: { force: 1, ms: 1200, lines: ['Tricked you!', 'Ha! Tricked you!'] },
+    laceTaken: { force: 1, ms: 1500, lines: ['Hey! I said time out!', "That's not allowed!"] },
+    pull: { force: 1, ms: 1200, lines: ["Not letting you go!", "You're not getting past!"] },
+    out: { force: 1, ms: 1300, lines: ['That was OUT!', 'It was out! I saw!'] },
+    outOk: { force: 1, ms: 1000, lines: ['...okay it counts.'] },
   };
   // Made-up rules: w = how often it's picked, dur = seconds (none: lasts until the next goal), ok = when it may be picked. Each applies to both players.
   const RULES = [
@@ -879,6 +889,8 @@
       }
     },
     yap(n) { for (let i = 0; i < n; i++) { const f = 620 * rnd(0.9, 1.1); tone('sawtooth', f, i * 0.17, 0.11, 0.5, { f1: f * 0.5, fc: 1100, q: 2, a: 0.01 }); noise('bandpass', 1500, 2, i * 0.17, 0.06, 0.15); } },   // wuff wuff
+    foul() { peep(0, 0.5); peep(0.55, 0.3); },   // handball: one long peep and a short one
+    tug() { noise('bandpass', 1400, 2, 0, 0.18, 0.7, { fc1: 500 }); tone('sawtooth', 160, 0, 0.15, 0.25, { f1: 90, fc: 500, q: 1 }); },   // a cloth tug
     clatter() { tone('sine', 140, 0, 0.07, 0.5, { f1: 90 }); for (let i = 0; i < 7; i++) noise('bandpass', rnd(1800, 5500), 7, rnd(0, 0.22), 0.02, 0.7); },   // a rattle of frame and net
   };
   const S = {};
@@ -959,7 +971,7 @@
     scene.add(mesh);
     const hb = team === 'red' ? 3.4 : 2.0;   // body height for the ball: it bounces off the top of the head; kicks reach 0.9 of it (the kid is lower)
     return { mesh, rig, team, hb, reach: hb * 0.9, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : K.run,
-      fx: { t: 0, ph: 0, amp: 0, face: 0, kick: 0, look: 0, lookA: 0, stag: 0, stagD: 1, pose: null } };
+      slowT: 0, fx: { t: 0, ph: 0, amp: 0, face: 0, kick: 0, look: 0, lookA: 0, stag: 0, stagD: 1, pose: null, hold: false } };
   });
 
   // The kid's age: its height (the same rig scaled, and its head for the ball), and the AGES row everything else reads
@@ -976,7 +988,7 @@
   const KICK_T = 0.32, lerp = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
   const stagger = (p, d) => { if (d > p.fx.stag) p.fx.stag = p.fx.stagD = d; };
   function pose(p, name, dur) {   // reduced motion: no sitting, stamping, jumping or running about
-    const calm = { sit: 'slump', stamp: '', aero: 'cheer', jump: 'cheer' };
+    const calm = { sit: 'slump', stamp: '', aero: 'cheer', jump: 'cheer', lace: 'slump' };
     if (reduceMotion && name in calm) name = calm[name];
     if (name) p.fx.pose = { name, t: 0, dur };
   }
@@ -990,6 +1002,9 @@
       case 'sit': return { by: -0.72, lx: -1.5, rx: -1.5, ax: [-0.8, -0.8], az: [0.35, 0.35], brx: 0.2, hx: 0.55, hy: Math.sin(t * 3) * 0.2 };
       case 'slump': return { hx: 0.55, brx: 0.22, ax: [0.05, 0.05], az: [0.12, 0.12] };
       case 'stamp': return { lx: -Math.max(0, sw) * 1.1, rx: -Math.max(0, -sw) * 1.1, az: [0.4, 0.4], ax: [0.2, 0.2], hx: 0.35, bry: sw * 0.2, by: -Math.abs(sw) * 0.08 };
+      case 'lace': return { by: -0.7, lx: -1.5, rx: -1.1, brx: 0.75, hx: 0.6, ax: [-1.15 + Math.sin(t * 15) * 0.25, -1 - Math.sin(t * 15) * 0.25], az: [0.05, 0.05] };   // sat down fiddling with a shoe
+      case 'throw': return { ax: [-2, -2], az: [0, 0], brx: 0.6, hx: 0.2 };   // heaves the ball into the net
+      case 'tug': return { ax: [-1.45, -1.45], az: [0, 0], as: 1.4, brx: 0.3 };   // arms out at your shirt, stretched
       case 'hands': return { az: [3.45, 3.45], ax: [-0.3, -0.3], hx: 0.2, hy: reduceMotion ? 0 : Math.sin(t * 6) * 0.3, brx: 0.1, lx: 0, rx: 0 };   // hands on head, shaking it
     }
   }
@@ -1004,7 +1019,7 @@
     let want;
     if (f.look > 0) want = f.lookA;
     else if (p.carry) want = Math.atan2(p.carry.mesh.position.x - pos.x, p.carry.mesh.position.z - pos.z);
-    else if (name && name !== 'aero') want = 0;
+    else if (name && !['aero', 'throw', 'tug'].includes(name)) want = 0;
     else if (sp > 1) want = Math.atan2(v.x, v.z);
     else want = Math.atan2(ball.position.x - pos.x, ball.position.z - pos.z);
     f.face += wrap(want - f.face) * (1 - Math.exp(-(f.look > 0 ? 24 : 13) * dt));
@@ -1014,8 +1029,9 @@
     f.ph += sp * dt * r.stride;
     const a = f.amp, sw = Math.sin(f.ph), br = Math.sin(f.t * 2.6 + r.seed);
     const s = { lx: sw * 0.95 * a, rx: -sw * 0.95 * a, ax: [-sw * 0.8 * a, sw * 0.8 * a], az: [0.12 + 0.03 * br, 0.12 + 0.03 * br], by: Math.abs(sw) * 0.14 * a,
-      brx: 0.18 * a, bry: sw * 0.1 * a, brz: Math.sin(f.t * 1.3 + r.seed) * 0.03 * (1 - a), hx: 0, hy: 0, oz: 0 };
+      brx: 0.18 * a, bry: sw * 0.1 * a, brz: Math.sin(f.t * 1.3 + r.seed) * 0.03 * (1 - a), hx: 0, hy: 0, oz: 0, as: 1 };
     if (p.carry) { s.ax = [-1.4 + sw * 0.08 * a, -1.4 - sw * 0.08 * a]; s.az = [0.14, 0.14]; s.brx = 0.3; s.oz = 0.4; }   // arms out to the net, leaning in, shuffled up to it
+    if (f.hold) { s.ax = [-1.3, -1.3]; s.az = [0, 0]; s.brx = 0.15 + 0.15 * a; }   // arms round the ball at chest height (rugby)
     if (name) {
       const q = poseTargets(name, f.pose.t);
       for (const k in q) s[k] = Array.isArray(q[k]) ? q[k].map((x, i) => lerp(s[k][i], x, w)) : lerp(s[k], q[k], w);
@@ -1030,7 +1046,7 @@
       s.brz += Math.sin(f.t * 28) * 0.32 * d; s.brx -= 0.35 * d; s.az = s.az.map(x => x + 1.1 * d); s.ax = [s.ax[0] + fl, s.ax[1] - fl]; s.oz -= 0.3 * d;
     }
     r.hips[0].rotation.x = s.lx; r.hips[1].rotation.x = s.rx;
-    r.arms.forEach((m, i) => m.rotation.set(s.ax[i], 0, (i ? -1 : 1) * s.az[i]));
+    r.arms.forEach((m, i) => { m.rotation.set(s.ax[i], 0, (i ? -1 : 1) * s.az[i]); m.scale.y = s.as; });
     r.body.position.y = s.by; r.body.rotation.set(s.brx, s.bry, s.brz); r.body.scale.y = 1 + 0.018 * br * (1 - a);
     r.head.rotation.set(s.hx, s.hy, 0); r.rig.position.z = s.oz * r.k;
   }
@@ -1068,10 +1084,10 @@
     if (resetGoals) goals.forEach(g => { g.mesh.position.set(g.home.x, 0, g.home.z); g.mesh.rotation.y = g.home.rot; });
     players.forEach(p => {
       const z = TEAMS[p.team].kickoff;
-      p.mesh.position.set(0, 0, z); p.v.x = p.v.z = 0; p.target = null; p.kickCd = 0;
-      Object.assign(p.fx, { face: z > 0 ? Math.PI : 0, kick: 0, look: 0, stag: 0, pose: null });
+      p.mesh.position.set(0, 0, z); p.v.x = p.v.z = 0; p.target = null; p.kickCd = 0; p.slowT = 0;
+      Object.assign(p.fx, { face: z > 0 ? Math.PI : 0, kick: 0, look: 0, stag: 0, pose: null, hold: false });
     });
-    kid.celeb = null; rn = 0; ko = null; lastTouch = null;
+    kid.celeb = kid.grabBall = null; kid.outAt = 0; rn = 0; ko = null; lastTouch = null; pinT = 0;
     ball.position.set(0, BALL_R, 0);
     ballV.x = ballV.y = ballV.z = 0;
     shotChk = 0;
@@ -1089,7 +1105,7 @@
   const LAND_K = 0.78;   // a chip's first bounce lands this fraction of its nominal distance away; the bounces and roll carry it the rest of the way
   function kick(p, x, z, chip) {   // true if the ball was in reach. chip: a lob that lands about |(x, z) - ball| m away (8-25) instead of a flat drive
     const bp = ball.position, pp = p.mesh.position;
-    if (p.carry || p.kickCd > 0 || bp.y > p.reach || Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R > KICK_RANGE) return false;
+    if (p.carry || kid.held || p.kickCd > 0 || bp.y > p.reach || Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R > KICK_RANGE) return false;
     dogDrop();
     lastTouch = chip ? 'chip' : null;
     const dx = x - bp.x, dz = z - bp.z, d = Math.hypot(dx, dz) || 1;
@@ -1184,13 +1200,13 @@
   // Players run toward their target (a held finger, a tapped spot, or whatever the kid wants) and stop quickly without one
   function stepPlayer(p, dt) {
     const pos = p.mesh.position, v = p.v, t = p.target;
-    p.kickCd -= dt;
+    p.kickCd -= dt; p.slowT -= dt;
     let wx = 0, wz = 0;
     if (t) {
       const dx = t.x - pos.x, dz = t.z - pos.z, d = Math.hypot(dx, dz);
       if (d < 0.3 && !t.hold) p.target = null;
       else if (d > 0.05) {
-        const s = Math.min(p.speed * (p.carry ? CARRY_K : 1), d * 8);
+        const s = Math.min(p.speed * (p.carry ? CARRY_K : 1) * (p.slowT > 0 ? 0.5 : 1), d * 8);   // (a shirt pull halves it)
         wx = dx / d * s; wz = dz / d * s;
       }
     }
@@ -1300,18 +1316,37 @@
     if (head && ballV.y < 1 && Math.hypot(ballV.x, ballV.z) < 2) { ballV.x += ex / hd * 4 * dt; ballV.z += ez / hd * 4 * dt; }   // balanced on a head: slide off
     return true;
   }
+  function pushPlayers() {   // the players push each other apart; a fast bump staggers the kid and knocks a goal or the ball out of its arms
+    const [red, blue] = players, pa = red.mesh.position, pb = blue.mesh.position, dx = pb.x - pa.x, dz = pb.z - pa.z, d = Math.hypot(dx, dz), fast = Math.hypot(red.v.x, red.v.z) > 3;
+    if (d < 2 * PLAYER_R && d > 0) {
+      if (kid.held) kid.handball();
+      else if (!bumping && fast) { say('bumped'); stagger(blue, 0.7); stagger(red, 0.4); }
+      bumping = true;
+      const push = (2 * PLAYER_R - d) / 2;
+      pa.x -= dx / d * push; pa.z -= dz / d * push;
+      pb.x += dx / d * push; pb.z += dz / d * push;
+      if (fast) { if (blue.carry) stagger(blue, 1); drop(blue); }
+    } else bumping = false;
+  }
   function step(dt) {
     players.forEach(p => stepPlayer(p, dt));
-    if (ko) {   // kick-off: whoever isn't kicking stays outside the centre circle until the ball is touched
-      const q = players[ko.side === 'red' ? 1 : 0], pos = q.mesh.position, d = Math.hypot(pos.x, pos.z);
-      if (d < KO_R) {
-        const nx = d > 0.01 ? pos.x / d : 0, nz = d > 0.01 ? pos.z / d : q.team === 'red' ? 1 : -1, vn = q.v.x * nx + q.v.z * nz;
-        pos.x = nx * KO_R; pos.z = nz * KO_R;
+    if (ko) {   // kick-off or free kick: whoever isn't kicking stays outside the circle round the ball until it is touched (a free kick walks the kid out instead of snapping)
+      const q = players[ko.side === 'red' ? 1 : 0], pos = q.mesh.position, dx = pos.x - ko.x, dz = pos.z - ko.z, d = Math.hypot(dx, dz);
+      if (d < ko.r) {
+        const nx = d > 0.01 ? dx / d : 0, nz = d > 0.01 ? dz / d : q.team === 'red' ? 1 : -1, vn = q.v.x * nx + q.v.z * nz, to = ko.free ? Math.min(ko.r, d + 14 * dt) : ko.r;
+        pos.x = ko.x + nx * to; pos.z = ko.z + nz * to;
         if (vn < 0) { q.v.x -= vn * nx; q.v.z -= vn * nz; }
+        if (ko.free) { inBounds(pos, PLAYER_R); keepOut(pos, PLAYER_R, q.v); }
       }
     }
     if (phase === 'fence') return;
     dogStep(dt);
+    if (kid.held) {   // rugby: the ball is in the kid's arms, so no ball physics; bumping the kid is the only thing that can happen
+      const bp = ball.position, pp = players[1].mesh.position, f = players[1].fx.face, h = players[1].hb;
+      bp.set(pp.x + Math.sin(f) * 1.25, h, pp.z + Math.cos(f) * 1.25); ballV.x = ballV.y = ballV.z = 0; pinT = 0;
+      goals.forEach(g => { g.prev = toLocal(g, bp.x, bp.z); });   // so a stale position can't read as a goal when it lets go
+      return pushPlayers();
+    }
 
     const bp = ball.position, limX = GW - BALL_R, limZ = GL - BALL_R, air = bp.y > BALL_R + 0.005 || ballV.y > 0;
     if (air) { ballV.y -= G * dt; bp.y += ballV.y * dt; }
@@ -1331,18 +1366,7 @@
     bounceBall(dt);
     goals.forEach(g => hitGoal(g, dt));
 
-    // Players push each other apart (Red running into a goal-carrying Blue knocks the goal out of its hands) and knock the ball
-    const [red, blue] = players, pa = red.mesh.position, pb = blue.mesh.position;
-    let dx = pb.x - pa.x, dz = pb.z - pa.z, d = Math.hypot(dx, dz);
-    const fast = Math.hypot(red.v.x, red.v.z) > 3;
-    if (d < 2 * PLAYER_R && d > 0) {
-      if (!bumping && fast) { say('bumped'); stagger(blue, 0.7); stagger(red, 0.4); }
-      bumping = true;
-      const push = (2 * PLAYER_R - d) / 2;
-      pa.x -= dx / d * push; pa.z -= dz / d * push;
-      pb.x += dx / d * push; pb.z += dz / d * push;
-      if (fast) { if (blue.carry) stagger(blue, 1); drop(blue); }
-    } else bumping = false;
+    pushPlayers();   // (Red running into a goal-carrying Blue knocks the goal out of its hands)
     for (const p of players) {   // a player is a wide lower body and a narrower head, p.hb high: the ball bounces off the sides, and off the top of the head
       let touch = false;
       for (const [r, f] of BODY) touch = bodyHit(p, r, p.hb * f, dt) || touch;
@@ -1423,7 +1447,7 @@
   function makeKid(p, other) {
     const me = p.team, s = me === 'blue' ? -1 : 1;      // s: sign of z at the kid's own end
     const own = goals.find(g => g.owner === me), opp = goals.find(g => g.owner !== me);
-    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45) }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0 };
+    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45), cheat: rnd(8, 16) }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0, cheat: null, held: false, tryT: -9, outAt: 0 };
     // Heads for a spot, steering round the clutter. Carrying a goal it goes straight in the last stretch: the spot may be hard against something on purpose
     const to = (x, z) => {
       const pp = p.mesh.position, rad = p.carry ? 2.6 : PLAYER_R + 0.3, t = p.carry ? { x, z } : fixTarget(x, z, rad);
@@ -1446,8 +1470,85 @@
     }
     k.cancel = () => { if (k.state === 'haul') endHaul(); };
     k.reset = () => {
+      k.abort();
       k.state = 'attack'; k.pause = 0.8 * K.react; k.shotIn = -1; k.had = false; k.stuck = 0; k.jam = 0; k.back = 0; k.bd = Infinity; k.charge = 0;
     };
+
+    // ---- The cheats (AGES.cheat says how often): only in open play, one at a time, each with a tell and a counter. The ball: "rugby" (it picks the ball up and runs at your net, bump it to make it drop it and get a free kick),
+    // "shoelace" (a fake time-out: take the ball while it crouches, or it tricks you), "shirt pull" (slows you for a moment). ----
+    const cheatOk = () => phase === 'play' && !ko && !rule.id && !dog.has && !p.carry && !other.carry && k.state === 'attack' && k.cd.cheat <= 0;
+    function startCheat(type, extra) {
+      k.cheat = Object.assign({ type, t: 0, jam: 0 }, extra);
+      k.cd.cheat = rnd(16, 28) / K.cheat; k.shotIn = -1; k.stuck = k.jam = 0;
+    }
+    k.abort = () => {   // put the ball down where it is
+      if (k.held) { k.held = false; p.fx.hold = false; p.passBall = true; ball.position.y = BALL_R; }
+      k.cheat = null;
+    };
+    k.handball = () => {   // bumped with the ball in its arms: whistle, and a free kick to Red with the ball set down clear of both
+      const bp = ball.position, pp = p.mesh.position, rp = other.mesh.position, dx = rp.x - pp.x, dz = rp.z - pp.z, d = Math.hypot(dx, dz) || 1;
+      const mx = (pp.x + rp.x) / 2, mz = (pp.z + rp.z) / 2, nx = -dz / d, nz = dx / d, sg = clear(mx + nx * 2.5, mz + nz * 2.5) >= clear(mx - nx * 2.5, mz - nz * 2.5) ? 1 : -1;
+      const b = fixTarget(mx + nx * 2.5 * sg, mz + nz * 2.5 * sg, BALL_R + 0.3);
+      k.abort();
+      bp.set(b.x, BALL_R, b.z); ballV.x = ballV.y = ballV.z = 0;
+      p.v.x = p.v.z = 0; stagger(p, 1); stagger(other, 0.4);
+      goals.forEach(g => { g.prev = toLocal(g, bp.x, bp.z); });
+      ko = { side: 'red', t: READY_T, idle: 0, said: false, x: b.x, z: b.z, r: 5, free: true };
+      S.foul(); toast('HANDBALL!', 1500); say('handball');
+    };
+    k.walkOut = () => {   // during a free kick: off to 5 m from the ball
+      const pp = p.mesh.position, dx = pp.x - ko.x, dz = pp.z - ko.z, d = Math.hypot(dx, dz) || 1;
+      return fixTarget(ko.x + dx / d * (ko.r + 1.5), ko.z + dz / d * (ko.r + 1.5), PLAYER_R);
+    };
+    function throwIn() {   // heaves the ball into the net from a few metres out: it's a TRY, and the kid insists
+      const bp = ball.position, m = toWorld(opp, 0, 0), d = Math.hypot(m.x - bp.x, m.z - bp.z) || 1;
+      k.held = false; p.fx.hold = false; p.passBall = true; k.cheat = null; k.tryT = T;
+      ballV.x = (m.x - bp.x) / d * 15; ballV.z = (m.z - bp.z) / d * 15; ballV.y = (1.4 - bp.y) * 15 / d;
+      pose(p, 'throw', 0.45); S.kick(0.5); say('try');
+    }
+    function tryCheat(dt) {   // each frame, a small chance while the moment is right
+      const bp = ball.position, pp = p.mesh.position, rp = other.mesh.position, f = dt * K.cheat, m = toWorld(opp, 0, MOUTH);
+      const gap = Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R, low = bp.y < BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 12, dr = Math.hypot(rp.x - pp.x, rp.z - pp.z);
+      if (low && gap < 1.2) {
+        if (dr > 6 && Math.hypot(m.x - pp.x, m.z - pp.z) > 11 && !blocked(opp) && Math.random() < 2 * f) {   // reaches the ball with you well away from it and 11 m+ from your net: picks it up
+          startCheat('rugby'); k.held = true; p.fx.hold = true; say('rugby'); return true;
+        }
+        if (dr > 3.5 && dr < 9 && Math.hypot(ballV.x, ballV.z) < 3 && Math.random() < 3 * f) {   // has the ball with you coming: stops dead for a shoelace
+          const dur = rnd(1.1, 1.6);
+          startCheat('lace', { stage: 0, dur, d0: Math.hypot(bp.x - pp.x, bp.z - pp.z) }); p.target = null; pose(p, 'lace', dur); say('lace'); return true;
+        }
+      }
+      if (dr < 3.4 && Math.hypot(rp.x - bp.x, rp.z - bp.z) < 4.5 && Math.hypot(other.v.x, other.v.z) > 4 && Math.random() < 3 * f) {   // you dribble past it: grabs your shirt
+        startCheat('pull'); other.slowT = 0.8; stagger(other, 0.35); pose(p, 'tug', 0.8); S.tug(); toast('FOUL!', 900); say('pull'); return true;
+      }
+      return false;
+    }
+    function cheatRun(dt) {   // true: it's busy with the cheat this frame
+      const c = k.cheat, bp = ball.position, pp = p.mesh.position, rp = other.mesh.position;
+      c.t += dt;
+      if (c.type === 'rugby') {   // a bit slower than usual, to the front of your net
+        p.speed = K.run * 0.85;
+        const q = toWorld(opp, 0, MOUTH - 3.2);
+        c.jam = Math.hypot(p.v.x, p.v.z) < 1 ? c.jam + dt : 0;
+        if (c.t > 9 || c.jam > 1.5 || blocked(opp)) { k.abort(); return false; }   // wedged, or your net has been hidden: it gives up and puts the ball down
+        if (Math.hypot(q.x - pp.x, q.z - pp.z) < 1.6) throwIn(); else to(q.x, q.z);
+        return true;
+      }
+      if (c.type === 'lace') {
+        if (c.stage === 0) {
+          p.target = null;
+          if (Math.hypot(ballV.x, ballV.z) > 2.5 || Math.hypot(bp.x - pp.x, bp.z - pp.z) > c.d0 + 1.2 || Math.hypot(bp.x - rp.x, bp.z - rp.z) < PLAYER_R + BALL_R + 0.3) { k.cheat = null; p.fx.pose = null; say('laceTaken'); pose(p, 'stamp', 1); k.pause = 0.5 * K.react; return true; }   // you took it (fair)
+          if (c.t >= c.dur) { c.stage = 1; c.t = 0; say('laceTrick'); }
+          return true;
+        }
+        p.speed = K.run * 1.4;   // springs up and dribbles away fast for a moment
+        if (c.t > 1.3) k.cheat = null;
+        return false;
+      }
+      p.speed = K.run; p.target = { x: rp.x, z: rp.z }; p.fx.look = 0.1; p.fx.lookA = Math.atan2(rp.x - pp.x, rp.z - pp.z);   // shirt pull: stuck to you
+      if (c.t > 0.8) k.cheat = null;
+      return true;
+    }
 
     function startHaul(g, legs, chase) { Object.assign(k, { state: 'haul', t: 0, g, legs, chase: !!chase, had: false, legT: 0 }); }
     // Put a goal back where it belongs, finishing with a push toward the pitch so the mouth faces out
@@ -1573,8 +1674,9 @@
       if (k.think <= 0) {
         k.think = rnd(0.15, 0.35) * K.react;
         k.seen = landSpot();
-        if (k.state === 'attack' && !is('notouch') && !is('keeper')) decide();   // no goal moves while nobody may touch the nets
+        if (k.state === 'attack' && !k.cheat && !is('notouch') && !is('keeper')) decide();   // no goal moves while nobody may touch the nets
       }
+      if (k.cheat ? cheatRun(dt) : K.cheat && cheatOk() && tryCheat(dt)) return;
       if (is('keeper')) { k.jam = k.stuck = k.back = k.charge = 0; k.shotIn = -1; return keep(dt); }
       // Ball pinned against the boundary with the kid pushing at it: back off for a moment and come at it again
       const bp = ball.position, pp = p.mesh.position, still = !ballV.x && !ballV.z && Math.hypot(bp.x - pp.x, bp.z - pp.z) < 4.5;
@@ -1746,7 +1848,7 @@
         d.speed = DOG_RUN;
         const t = fixTarget(bp.x + ballV.x * 0.25, bp.z + ballV.z * 0.25, 1);
         d.target = via(pos.x, pos.z, t.x, t.z, 1.3);
-        if (Math.hypot(bp.x - pos.x, bp.z - pos.z) < 1.5 + BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 10 && bp.y < BALL_R + 1) {
+        if (Math.hypot(bp.x - pos.x, bp.z - pos.z) < 1.5 + BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 10 && bp.y < BALL_R + 1 && !kid.held) {
           d.has = true; d.state = 'carry'; d.t = Math.max(d.t, 4); d.wp = null; d.path = [];
           S.yap(1);
           say('dogTakes');
@@ -1954,8 +2056,8 @@
   function setBall(s) { BALL_R = BALL0 * s; ball.scale.setScalar(s); ball.position.y = Math.max(ball.position.y, BALL_R); }   // a ball in the air stays up (and drops when it shrinks)
   function chatter(dt) {
     if (dog.state === 'gone' && (dogT -= dt) <= 0 && !rule.id) dogSpawn();   // never while a rule card is up: it waits at the back door
-    if (!teaOn && playT >= TEA_T) callTea();
-    if (!rule.id) { if ((ruleT -= dt) <= 0) startRule(); }
+    if (!teaOn && playT >= TEA_T && !kid.cheat) callTea();   // (one silly thing at a time: the cheats finish first)
+    if (!rule.id) { if ((ruleT -= dt) <= 0) { if (kid.cheat) ruleT = 2; else startRule(); } }
     else if (rule.dur) {
       rule.t -= dt;
       ruleFill.style.width = Math.max(0, rule.t / rule.dur * 100) + '%';
@@ -1992,7 +2094,7 @@
 
   // Kick-off: players are set, "Ready...", then GO and the whistle. The side that conceded kicks off (Red the first time) and stands close to the ball.
   function readyGo(side) {
-    ko = { side, t: 0, idle: 0, said: false };
+    ko = { side, t: 0, idle: 0, said: false, x: 0, z: 0, r: KO_R };
     const kp = players[side === 'red' ? 0 : 1];
     kp.mesh.position.z = TEAMS[kp.team].kickoff / 2;
     phase = 'ready';
@@ -2004,13 +2106,13 @@
       return;
     }
     const bp = ball.position;
-    if (Math.hypot(bp.x, bp.z) > 0.05 || ballV.x || ballV.z) {   // touched: play on (the kid doesn't blast it straight away)
+    if (Math.hypot(bp.x - ko.x, bp.z - ko.z) > 0.05 || ballV.x || ballV.z) {   // touched: play on (the kid doesn't blast it straight away)
       if (ko.side === 'blue') kid.cd.shot = Math.max(kid.cd.shot, 0.6);
       ko = null;
       return;
     }
     ko.idle += dt;
-    if (ko.side === 'red' && ko.idle > 1.5 && !ko.said) { ko.said = true; toast('Your kick-off: tap the ball!', 2000); }
+    if (ko.side === 'red' && ko.idle > 1.5 && !ko.said) { ko.said = true; toast(ko.free ? 'Free kick: tap the ball!' : 'Your kick-off: tap the ball!', 2000); }
     if (ko.side === 'red' && ko.idle > 3.5) { say('koWait'); ko = null; }
   }
   function begin() { ruleT = rnd(20, 35) * K.rules; idleT = rnd(8, 14); dogT = rnd(45, 75); playT = 0; sayCd = 0; readyGo('red'); }
@@ -2029,6 +2131,8 @@
   function goal(team) {
     const pts = is('double') ? 2 : 1, byDog = dog.has;   // the ball was in Biscuit's mouth: it counts for whoever was attacking that goal
     phase = 'goal';   // before the drops below, so letting go of a net is silent
+    const tried = team === 'blue' && T - kid.tryT < 1.5;   // thrown in rugby-style
+    kid.abort();
     goalT = T; rpGoal = goals.find(g => g.owner !== team); rpSay = byDog ? 'rpDog' : team === 'blue' ? 'rpKid' : 'rpRed';
     const carried = !!rpGoal.carrier;   // a net hauled over the ball
     dogDrop();
@@ -2039,13 +2143,15 @@
     scorer = team; shotChk = 0; bannerT = 0;
     showScore();
     players.forEach(p => { drop(p); p.target = null; });
-    rpWant = byDog || carried || !!lastTouch || !!(decided || score.red >= WIN || score.blue >= WIN);   // replays only for the special ones: Biscuit's, a net pushed over the ball, a chip or a header, the match winner
-    pauseT = rpWant ? 1.6 : 1.3;
+    rpWant = byDog || carried || tried || !!lastTouch || !!(decided || score.red >= WIN || score.blue >= WIN);   // replays only for the special ones: Biscuit's, a net pushed over the ball, a chip or a header, the match winner
+    const out = team === 'red' && !byDog && !decided && !rule.id && Math.random() < K.out;   // "That was out!": the kid runs for the ball, then admits it counts
+    pauseT = out ? 2.2 : rpWant ? 1.6 : 1.3;
+    if (out) { kid.grabBall = true; kid.outAt = T + 1.1; }
     S.swish();
     S[team === 'red' ? 'cheer' : 'toot'](0.25);   // just after the swish
-    banner.innerHTML = `Goal!<small${byDog ? ' style="font-size:21px"' : ''}>${byDog ? `Biscuit scored for ${team === 'red' ? 'you' : 'the kid'}${decided ? ' and wins' : ''}!` : `${TEAMS[team].name} scores${pts > 1 ? ' double!' : decided ? ' and wins!' : ''}`}</small>`;
+    banner.innerHTML = `Goal!<small${byDog ? ' style="font-size:21px"' : ''}>${byDog ? `Biscuit scored for ${team === 'red' ? 'you' : 'the kid'}${decided ? ' and wins' : ''}!` : tried ? 'TRY! (the kid insists)' : `${TEAMS[team].name} scores${pts > 1 ? ' double!' : decided ? ' and wins!' : ''}`}</small>`;
     banner.hidden = false;
-    say(byDog ? (team === 'blue' ? 'dogKid' : 'dogRed') : team === 'blue' ? 'kidScores' : 'redScores', decided === 'red' && !byDog ? '...fine, it counts.' : undefined);
+    say(byDog ? (team === 'blue' ? 'dogKid' : 'dogRed') : out ? 'out' : team === 'blue' ? 'kidScores' : 'redScores', decided === 'red' && !byDog ? '...fine, it counts.' : undefined);
     const [red, blue] = players, bp = blue.mesh.position;
     if (team === 'blue') {   // the kid jigs or runs about with its arms out; the grown-up holds his head
       pose(red, 'hands', 1.5);
@@ -2053,6 +2159,7 @@
       else pose(blue, 'jump', 1.5);
     } else {                 // the grown-up cheers; the kid sits down in a sulk, or stamps
       pose(red, 'cheer', 1.5);
+      if (out) return;   // too busy running for the ball
       if (mood() === 'sulk') pose(blue, Math.random() < 0.6 ? 'sit' : 'stamp', 1.5);
       else if (Math.random() < 0.3) pose(blue, 'stamp', 1.2);
     }
@@ -2315,9 +2422,11 @@
     if (phase === 'goal' && (pauseT -= dt) <= 0) return rpWant ? startReplay() : afterGoal();
     if (bannerT > 0 && (bannerT -= dt) <= 0 && phase === 'play') banner.hidden = true;
     if (ko) koStep(dt);
-    if (phase === 'play') { playT += dt; fenceCd -= dt; if (ko && ko.side === 'red') players[1].target = null; else kid.update(dt); chatter(dt); }
+    if (phase === 'play') { playT += dt; fenceCd -= dt; if (ko && ko.side === 'red') players[1].target = ko.free ? kid.walkOut() : null; else kid.update(dt); chatter(dt); }
     if (phase === 'fence') fenceStep(dt);
     else dogAI(dt);
+    if (phase === 'goal' && kid.grabBall) players[1].target = { x: ball.position.x, z: ball.position.z };
+    if (phase === 'goal' && kid.outAt && T >= kid.outAt) { kid.outAt = 0; say('outOk'); }
     if (phase === 'goal' && kid.celeb) { const c = kid.celeb; c.a += dt * 2.6; players[1].target = fixTarget(c.x + Math.cos(c.a) * 3, c.z + Math.sin(c.a) * 3, PLAYER_R); }   // aeroplane lap
     const n = Math.ceil(dt / STEP);
     for (let i = 0; i < n; i++) step(dt / n);
@@ -2329,6 +2438,7 @@
     const gy = Math.hypot(bp.x - OBST[3].x, bp.z - OBST[3].z) < OBST[3].r ? 0.36 : Math.abs(bp.x - OBST[2].x) < OBST[2].hx && Math.abs(bp.z - OBST[2].z) < OBST[2].hz ? 0.42 : 0.03, up = Math.max(0, bp.y - BALL_R);
     ring.visible = phase !== 'replay' && over;
     kring.visible = !!ko && phase !== 'replay';
+    if (ko) { kring.position.set(ko.x, 0.035, ko.z); kring.scale.setScalar(ko.r / KO_R); }
     ring.position.set(bp.x, gy, bp.z);
     const pulse = reduceMotion ? 1 : 1 + 0.12 * Math.sin(clock.elapsedTime * 4);
     ring.scale.set(pulse * BALL_R / BALL0, pulse * BALL_R / BALL0, 1);

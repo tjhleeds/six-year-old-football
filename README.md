@@ -53,6 +53,15 @@ The whole difference is one table, `AGES`, near the top of the script (a row per
 
 Measured with a scripted stand-in for a decent but human-ish adult (it reacts late, dithers and fluffs some kicks), over 100 matches each, it wins about 90% against the 4, 80-85% against the 6 and 45% against the 8 (v10 measured 92 / 86 / 46 over 100 matches each; the kid's net-dodging is more eager now, which costs it more time than it saves).
 
+## The kid cheats
+
+A few classic six-year-old cheats, discovered in play (the start screen doesn't mention them). How often comes from `AGES.cheat` (the 4 a lot, the 6 sometimes, the 8 rarely), and they only happen in open play: never at a kick-off or free kick, during a replay or the fence stoppage, or while a made-up rule is on (a rule that comes due mid-cheat waits for it to finish). At most one at a time, with 16-28 s (divided by that multiplier) between them. Each has a bubble, a visible tell and a counter.
+
+- **"It's rugby now!"**: when it reaches a ball with you at least 6 m away and 11 m or more from your net, it picks the ball up (arms round it at chest height, the ball stops being a ball while it's held) and runs at your net a bit slower than usual. **Bump it** and it drops it: "HANDBALL!", a whistle, and a free kick to you: the ball is set down beside you, the kid walks off to 5 m (a ring shows it) until you touch the ball, and it sulks "Not fair!". Tapping the kid's ball doesn't kick it, you have to run into the kid. If it gets to the front of your net it heaves the ball in through the mouth: "TRY!", it counts as a goal ("the kid insists"), with a replay. Hiding your net (it gives up and puts the ball down) or standing in the way (a save) also work. Biscuit can't take a held ball.
+- **"Wait! My shoelace!"**: with the ball at its feet and you coming (3.5-9 m away), it stops dead and sits down to fiddle with a shoe for 1-1.5 s. If you wait or come closer, it springs up with "Tricked you!" and dribbles off faster for a second. **Take the ball** while it's down (a tackle in a time-out is fair) and it protests: "Hey! I said time out!".
+- **Shirt pull**: dribble close past it and it sometimes reaches out and grabs your shirt (its arm stretches out at you): "FOUL!", and you run at half speed for 0.8 s. No counter, it's short.
+- **"That was out!"**: after your goal, now and then (the 4 more, the 6 hardly, the 8 never) it claims the ball was out and runs to grab it, then admits "...okay it counts." The goal counts all the same.
+
 ## The kid talks, and makes up rules
 
 - **Chatter**: the kid (only the kid) speaks in a comic speech bubble that follows it round the garden: cheering its goals, moaning when you score ("That doesn't count!"), crowing when it moves a net ("Your goal's going on holiday!"), crying foul when bumped, blaming the wind for a miss, announcing "Ball's in the pond!" when the ball is fetched, and the odd "Daddy, watch this!". Bubbles last under two seconds, one at a time, with a cooldown and a random chance per event. All the lines live in the `SAY` object in `index.html`, so they are easy to edit.
