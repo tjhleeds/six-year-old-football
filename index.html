@@ -896,7 +896,7 @@
 
   let ballV = { x: 0, y: 0, z: 0 };
   // The engine's ball and ballV are the main ball's. The kid and Biscuit think about whichever ball is nearer (onBall swaps it in for their turn); b2 is the rule's spare
-  const mainBall = { m: ball, v: ballV }, b2 = { m: null, v: { x: 0, y: 0, z: 0 }, r0: BALL0, leaving: false };
+  const mainBall = { m: ball, v: ballV }, b2 = { m: null, v: { x: 0, y: 0, z: 0 }, r0: BALL0, leaving: false, pin: 0 };
   let lastTouch = null;   // how the ball was last played: 'chip' (kicked high), 'head' (headed), or null; decides the over-the-fence rule and which goals get a replay
 
   // ---- Sound: everything is synthesised with Web Audio (no files). The context is made on the first touch (browsers need a gesture); a compressor on the bus
@@ -1234,7 +1234,7 @@
 
   // ---- Simulation ----
   const LAND_K = 0.78;   // a chip's first bounce lands this fraction of its nominal distance away; the bounces and roll carry it the rest of the way
-  const inReach = p => ball.position.y <= p.reach && Math.hypot(ball.position.x - p.mesh.position.x, ball.position.z - p.mesh.position.z) - PLAYER_R - BALL_R <= KICK_RANGE;
+  const inReach = (p, r = KICK_RANGE) => ball.position.y <= p.reach && Math.hypot(ball.position.x - p.mesh.position.x, ball.position.z - p.mesh.position.z) - PLAYER_R - BALL_R <= r;
   function kick(p, x, z, chip) {   // true if the ball was in reach. chip: a lob that lands about |(x, z) - ball| m away (8-25) instead of a flat drive
     const bp = ball.position;
     if (p.carry || kid.held || p.kickCd > 0 || !inReach(p)) return false;
@@ -1505,6 +1505,13 @@
     } else bumping = false;
   }
   function step(dt) {
+    if (kq) {   // a queued kick: Red runs to the ball and makes it on arrival; it lapses after 1.2 s, or if play stops or he picks something up
+      const me = players[0];
+      kq.t -= dt;
+      if (kq.t <= 0 || phase !== 'play' || me.carry || !kq.b.m) kq = null;
+      else if (strike(kq.b, kq.to, kq.chip)) kq = null;
+      else me.target = onBall(kq.b, () => inReach(me)) ? null : { x: kq.b.m.position.x, z: kq.b.m.position.z };   // (in reach but cooling down: stand still, don't shove the ball)
+    }
     players.forEach(p => stepPlayer(p, dt));
     if (V.sea) tideNets(dt);
     if (ko) {   // kick-off or free kick: whoever isn't kicking stays outside the circle round the ball until it is touched (a free kick walks the kid out instead of snapping)
@@ -2747,7 +2754,7 @@
   function startBall2() {
     const at = V.spare;
     b2.m = makeBall(); scene.add(b2.m);
-    b2.m.position.set(at.x, BALL_R, at.z); b2.v.x = b2.v.y = b2.v.z = 0; b2.leaving = false;
+    b2.m.position.set(at.x, BALL_R, at.z); b2.v.x = b2.v.y = b2.v.z = 0; b2.leaving = false; b2.pin = 0;
     goals.forEach(g => { g.prev2 = toLocal(g, at.x, at.z); });
   }
   function endBall2() { if (phase === 'goal' || phase === 'replay') b2.leaving = true; else removeBall2(); }   // (a goal under way finishes first; afterGoal puts it away)
@@ -2787,6 +2794,8 @@
       if (rel < 0) { const j = (1 + BOUNCE) / 2 * rel; v.x -= j * ux; v.z -= j * uz; mv.x += j * ux; mv.z += j * uz; if (-rel > 1.5) S.tap(-rel); }
     }
     bp.x = clamp(bp.x, limL, limR); bp.z = clamp(bp.z, -limZ, limZ);
+    b.pin = !v.x && !v.z && clear(bp.x, bp.z) < BALL_R + 0.4 ? b.pin + dt : 0;   // pinned against the fence or clutter and still: fetched after 3 s, as the main ball is
+    if (b.pin > 3) { b.pin = 0; const spot = openLawn(bp.x, bp.z); if (spot) [bp.x, bp.z] = spot; toast('The kid fetched the ball'); say('fetched'); }
     for (const g of goals) {   // through the mouth, from in front: a goal, but no replay
       const l = toLocal(g, bp.x, bp.z), was = g.prev2;
       g.prev2 = l;
@@ -3069,6 +3078,7 @@
   }
 
   canvas.addEventListener('pointerdown', e => {
+    kq = null;   // any new input cancels a queued kick
     if ((phase !== 'play' && phase !== 'fence') || gesture || !pointerToGround(e)) return;   // (during a fence stoppage you can still run about)
     e.preventDefault();
     gesture = { id: e.pointerId, t0: performance.now(), sx: e.clientX, sy: e.clientY, x: hit.x, z: hit.z, moved: false, shown: false, ux: 0, uz: 0, f: 0 };
@@ -3087,6 +3097,34 @@
   });
 
   let flash = { x: 0, z: 0, t: 0 };   // the ring stays a moment where a chip is meant to land
+  // The ball under a finger (its screen circle plus 25 px), or null
+  function ballUnder(sx, sy) {
+    let best = null, bd = Infinity;
+    for (const b of [mainBall, b2]) {
+      if (!b.m) continue;
+      const p = b.m.position, c = toScreen(p.x, p.y, p.z), e = toScreen(p.x + BALL_R, p.y, p.z), r = Math.hypot(e.x - c.x, e.y - c.y), d = Math.hypot(c.x - sx, c.y - sy);
+      if (d < r + 25 && d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
+  const shotAt = () => toWorld(goals.find(g => g.owner === 'blue'), rnd(-1, 1), MOUTH);   // the middle of the blue net's mouth, give or take a metre
+  let kq = null;   // a kick queued from out of reach: { b, to: () => {x, z}, chip, t: seconds left }
+  // Red kicks ball b toward to() (worked out as it is struck, so a queued kick follows the ball and the net): true if it went
+  function strike(b, to, chip) {
+    const me = players[0];
+    return onBall(b, () => {
+      const bp = ball.position, t = to();
+      if (!kick(me, t.x, t.z, chip)) return false;
+      if (chip && b === mainBall) flash = { x: bp.x + (t.x - bp.x) * LAND_K, z: bp.z + (t.z - bp.z) * LAND_K, t: 0.6 };
+      return true;
+    });
+  }
+  // Out of reach but within 2.5x the kick range: Red runs to the ball and makes the kick on arrival
+  function askKick(b, to, chip) {
+    if (!onBall(b, () => inReach(players[0], KICK_RANGE * 2.5))) return false;
+    kq = { b, to, chip, t: 1.2 };
+    return true;
+  }
   function release(e) {
     if (!gesture || e.pointerId !== gesture.id) return;
     const g = gesture, me = players[0], up = e.type === 'pointerup', ms = performance.now() - g.t0, len = Math.hypot(e.clientX - g.sx, e.clientY - g.sy);
@@ -3098,12 +3136,16 @@
     canvas.classList.remove('dragging');
     if (tap && phase === 'play' && me.carry) drop(me);   // a tap anywhere drops what you carry
     else if (grabbed) grab(me, grabbed);
-    else if (tap && (phase === 'fence' || (phase === 'play' && !onBall(pickBall(me.mesh.position), () => kick(me, g.x, g.z))))) me.target = { x: g.x, z: g.z };
+    else if (tap && phase === 'fence') me.target = { x: g.x, z: g.z };
+    else if (tap && phase === 'play') {   // a tap on the ball shoots at the blue net; a tap elsewhere kicks toward that spot
+      const on = ballUnder(g.sx, g.sy), b = on || pickBall(me.mesh.position), to = on ? shotAt : () => ({ x: g.x, z: g.z });
+      if (!strike(b, to, false) && !askKick(b, to, false)) me.target = { x: g.x, z: g.z };
+    }
     else if (flick && phase === 'play') {   // the swipe's direction on the ground, and how far it goes from how long and how fast it was
-      const ex = hit.x, ez = hit.z, dx = ex - g.x, dz = ez - g.z, L = Math.hypot(dx, dz) || 1, bp = ball.position;
+      const ex = hit.x, ez = hit.z, dx = ex - g.x, dz = ez - g.z, L = Math.hypot(dx, dz) || 1, b = pickBall(me.mesh.position);
       const D = 8 + 17 * (0.6 * clamp((len - FLICK_PX) / 200, 0, 1) + 0.4 * clamp(len / ms / 2.5, 0, 1));
-      if (kick(me, bp.x + dx / L * D, bp.z + dz / L * D, true)) flash = { x: bp.x + dx / L * D * LAND_K, z: bp.z + dz / L * D * LAND_K, t: 0.6 };
-      else me.target = { x: ex, z: ez };
+      const to = () => ({ x: ball.position.x + dx / L * D, z: ball.position.z + dz / L * D });
+      if (!strike(b, to, true) && !askKick(b, to, true)) me.target = { x: ex, z: ez };
     }
   }
   canvas.addEventListener('pointerup', release);
