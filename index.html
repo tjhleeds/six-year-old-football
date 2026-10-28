@@ -720,11 +720,11 @@
   // swat: how close the ball must be to its body for it to bat it (m), back: how far off its line it steps back for a lob (m), jump: how high it can reach (m).
   // Cheats: cheat: x how often it cheats (rugby, shoelace, shirt pull); out: chance it claims "that was out!" after you score. ----
   const AGES = {
-    4: { name: 'distracted, cheats a LOT', run: 6.6, react: 1.8, distract: 0.12, spread: 0.14, wild: 0.5, wildErr: 0.6, chip: 0.3, silly: 2, range: 14, defend: 1.8, cheek: 1.8, rules: 0.65, size: 0.88, cheat: 2, out: 0.2,
+    4: { name: 'distracted, cheats a LOT', run: 6.6, react: 1.8, distract: 0.12, spread: 0.14, wild: 0.5, wildErr: 0.6, chip: 0.3, silly: 2, range: 14, defend: 1.8, cheek: 1.8, rules: 0.65, size: 0.88, cheat: 6, out: 0.2,
       keepRun: 5.5, swat: 0.2, read: 0.1, lunge: 4, keepReact: 0, back: 4.2, jump: 1.8 },
     6: { name: 'the real deal', run: 8.5, react: 1, distract: 0.04, spread: 0.07, wild: 0.3, wildErr: 0.35, chip: 1, silly: 1, range: 20, defend: 1.3, cheek: 1, rules: 1, size: 1, cheat: 1, out: 0.03,
       keepRun: 4.7, swat: 0.1, read: 0.22, lunge: 2.5, keepReact: 0, back: 4, jump: 2.1 },
-    8: { name: 'quick feet, no mercy', run: 9.8, react: 0.45, distract: 0.015, spread: 0.02, wild: 0.08, wildErr: 0.25, chip: 1.5, silly: 0.2, range: 26, defend: 0.9, cheek: 0.4, rules: 1.5, size: 1.14, cheat: 0.2, out: 0,
+    8: { name: 'quick feet, no mercy', run: 9.8, react: 0.45, distract: 0.015, spread: 0.02, wild: 0.08, wildErr: 0.25, chip: 1.5, silly: 0.2, range: 26, defend: 0.9, cheek: 0.4, rules: 1.5, size: 1.14, cheat: 0.1, out: 0,
       keepRun: 5.6, swat: 0.2, read: 0.5, lunge: 1.8, keepReact: 0, back: 4, jump: 2.5 },
   };
   let age = 6, K = AGES[6], rec = {};   // the kid's age and its row; wins and losses per age: { 4: { w, l }, ... }
@@ -1510,7 +1510,7 @@
       const bp = ball.position, pp = p.mesh.position, rp = other.mesh.position, f = dt * K.cheat, m = toWorld(opp, 0, MOUTH);
       const gap = Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R, low = bp.y < BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 12, dr = Math.hypot(rp.x - pp.x, rp.z - pp.z);
       if (low && gap < 1.2) {
-        if (dr > 6 && Math.hypot(m.x - pp.x, m.z - pp.z) > 11 && !blocked(opp) && Math.random() < 2 * f) {   // reaches the ball with you well away from it and 11 m+ from your net: picks it up
+        if (dr > 8 && Math.hypot(m.x - pp.x, m.z - pp.z) > 11 && !blocked(opp) && Math.random() < 2 * f) {   // reaches the ball with you well away from it and 11 m+ from your net: picks it up
           startCheat('rugby'); k.held = true; p.fx.hold = true; say('rugby'); return true;
         }
         if (dr > 3.5 && dr < 9 && Math.hypot(ballV.x, ballV.z) < 3 && Math.random() < 3 * f) {   // has the ball with you coming: stops dead for a shoelace
@@ -1527,11 +1527,13 @@
       const c = k.cheat, bp = ball.position, pp = p.mesh.position, rp = other.mesh.position;
       c.t += dt;
       if (c.type === 'rugby') {   // a bit slower than usual, to the front of your net
-        p.speed = K.run * 0.85;
-        const q = toWorld(opp, 0, MOUTH - 3.2);
+        p.speed = K.run * 0.9;
+        const q = toWorld(opp, 0, MOUTH - 3.2), ux = q.x - pp.x, uz = q.z - pp.z, uq = Math.hypot(ux, uz) || 1, rx = rp.x - pp.x, rz = rp.z - pp.z;
         c.jam = Math.hypot(p.v.x, p.v.z) < 1 ? c.jam + dt : 0;
         if (c.t > 9 || c.jam > 1.5 || blocked(opp)) { k.abort(); return false; }   // wedged, or your net has been hidden: it gives up and puts the ball down
-        if (Math.hypot(q.x - pp.x, q.z - pp.z) < 1.6) throwIn(); else to(q.x, q.z);
+        if (uq < 1.6) throwIn();
+        else if (Math.hypot(rx, rz) < 7 && uq > 5) { const sg = (-uz * rx + ux * rz) > 0 ? 1 : -1; to(pp.x + ux / uq * 6 + uz / uq * sg * 4, pp.z + uz / uq * 6 - ux / uq * sg * 4); }   // sidesteps round you
+        else to(q.x, q.z);
         return true;
       }
       if (c.type === 'lace') {
