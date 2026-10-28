@@ -1493,7 +1493,7 @@
   const shore = z => TIDE0 + (TIDE1 - TIDE0) * Math.min(1, playT / TIDE_T) + 0.4 * Math.sin(z * 0.33 + wavT * 1.05) + 0.2 * Math.sin(z * 0.9 - wavT * 1.7 + 2) + 0.25 * Math.sin(wavT * 0.9);
   const inWater = (x, z) => V.sea && x < shore(z);
   // Where a goal lives at kick-off or when it is tidied: home, or a few metres up the beach if the tide has come up to it
-  const homeSpot = g => ({ x: V.sea ? Math.max(g.home.x, shore(g.home.z) + 3.9) : g.home.x, z: g.home.z });
+  const homeSpot = g => ({ x: V.sea ? Math.max(g.home.x, shore(g.home.z) + 4.9) : g.home.x, z: g.home.z });
   function crumble(o, line) {   // a sandcastle is hit hard (or washed away): it slumps to a mound that is no longer solid
     const i = OBST.indexOf(o);
     if (i < 0) return;
@@ -1984,11 +1984,10 @@
           return;
         }
       }
-      if (V.sea && !own.carrier && k.cd.tide <= 0 && shore(og.z) > og.x - 4.4 && dm > 7) {   // the sea is at its net: haul it up the beach
-        k.cd.tide = rnd(7, 11);
-        const x = clamp(Math.max(TIDE1 + 5.2, og.x + 1), 0, 7.6);
+      if (V.sea && !own.carrier && k.cd.tide <= 0 && shore(og.z) > og.x - 3.3 && dm > 7) {   // the sea is at its net: haul it up the beach
+        k.cd.tide = rnd(15, 22);
         say('moveNets');
-        park(own, { x, z: own.home.z, rot: own.home.rot });
+        tidy(own);   // (home is a few metres up the beach while the tide is in)
         return;
       }
       if (blocked(own) && !own.carrier && k.cd.tidy <= 0 && dm > 9 && Math.random() < 0.5) {
