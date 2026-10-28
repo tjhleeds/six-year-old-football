@@ -706,14 +706,14 @@
   // run: top speed (m/s); react: x thinking and wind-up time; distract: chance of zoning out at each look; spread / wild / wildErr: shot aim error (rad), how often a shot goes wild, and how wild;
   // chip / silly: x how often it chips, and has a daft chip at the fence; range: how far out it shoots (m); defend: x how often it drags its own net out of a shot's way; cheek: x how often it hides yours;
   // rules: x the gap between made-up rules; size: x the kid's height. Keeper rule: keepRun speed, read: chance it guesses the shot's side, lunge: how far it lunges (m), keepReact: s before it commits,
-  // back: how far off its line it stands (m, less for a lob), jump: how high it can reach (m). ----
+  // swat: how close the ball must be to its body for it to bat it (m), back: how far off its line it steps back for a lob (m), jump: how high it can reach (m). ----
   const AGES = {
     4: { name: 'distracted, cheats a LOT', run: 6.6, react: 1.8, distract: 0.12, spread: 0.14, wild: 0.5, wildErr: 0.6, chip: 0.3, silly: 2, range: 14, defend: 1.4, cheek: 1.8, rules: 0.65, size: 0.88,
-      keepRun: 3.6, swat: 0.3, read: 0.3, lunge: 2.4, keepReact: 0.3, back: 3.6, jump: 1.9 },
+      keepRun: 3.6, swat: 0.2, read: 0.1, lunge: 2.5, keepReact: 0.15, back: 3, jump: 1.8 },
     6: { name: 'the real deal', run: 8.5, react: 1, distract: 0.04, spread: 0.07, wild: 0.3, wildErr: 0.35, chip: 1, silly: 1, range: 20, defend: 1, cheek: 1, rules: 1, size: 1,
-      keepRun: 4.7, swat: 0.5, read: 0.4, lunge: 2, keepReact: 0.2, back: 3.6, jump: 2.5 },
+      keepRun: 4.7, swat: 0.1, read: 0.22, lunge: 2.5, keepReact: 0, back: 4, jump: 2.1 },
     8: { name: 'quick feet, no mercy', run: 9.4, react: 0.6, distract: 0.015, spread: 0.03, wild: 0.12, wildErr: 0.25, chip: 1.3, silly: 0.2, range: 24, defend: 1, cheek: 0.4, rules: 1.5, size: 1.14,
-      keepRun: 5.6, swat: 0.6, read: 0.55, lunge: 1.8, keepReact: 0.1, back: 3.6, jump: 3 },
+      keepRun: 5.6, swat: 0.2, read: 0.4, lunge: 2.5, keepReact: 0, back: 4.5, jump: 2.5 },
   };
   let age = 6, K = AGES[6], rec = {};   // the kid's age and its row; wins and losses per age: { 4: { w, l }, ... }
   try {   // storage can be blocked: the kid is 6 and the record empty
@@ -1473,11 +1473,11 @@
       p.speed = K.keepRun; p.reach = K.jump;
       if (slow) { k.dive = null; k.diveT = 0; }
       else if (k.dive == null && (k.diveT += dt) >= K.keepReact && !fly) {   // a shot along the ground: after a moment it commits, and guesses the side that it's heading for (or not)
-        const c = Math.cos(own.mesh.rotation.y), sn = Math.sin(own.mesh.rotation.y), lb = toLocal(own, bp.x, bp.z), vx = ballV.x * c - ballV.z * sn, vz = ballV.x * sn + ballV.z * c, t = (MOUTH - K.back - lb.z) / vz;
+        const c = Math.cos(own.mesh.rotation.y), sn = Math.sin(own.mesh.rotation.y), lb = toLocal(own, bp.x, bp.z), vx = ballV.x * c - ballV.z * sn, vz = ballV.x * sn + ballV.z * c, t = (MOUTH - 3.6 - lb.z) / vz;
         if (vz > 0 && t > 0 && t < 1.5) { const x = lb.x + vx * t; k.dive = (Math.random() < K.read ? Math.sign(x) || 1 : -(Math.sign(x) || 1)) * K.lunge; }
       }
       if (slow && Math.hypot(b.x - mw.x, b.z - mw.z) < 7) to(b.x, b.z);
-      else { const q = toWorld(own, fly ? clamp(l.x, -2.2, 2.2) : k.dive ?? clamp(l.x, -1.5, 1.5), MOUTH - (fly ? K.back * 0.4 : K.back)); to(q.x, q.z); }
+      else { const q = toWorld(own, fly ? clamp(l.x, -2.2, 2.2) : k.dive ?? clamp(l.x, -1.5, 1.5), MOUTH - (fly ? K.back : 3.6)); to(q.x, q.z); }
       if (Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R < K.swat && bp.y < K.jump) kick(p, rnd(-8, 8), 0);
     }
 
