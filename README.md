@@ -14,7 +14,8 @@ Open any file in a web browser. It needs an internet connection to load the 3D l
 
 You are Red (red net at the bottom) and attack the blue net at the top of the screen. Blue is the computer kid. First to 5 wins. On the start and end screens you pick **where you are playing** (the back garden or the beach, see below) and **how old the kid is** (see below), and tapping an age kicks off.
 
-- **Press and hold** anywhere: your player runs towards your finger and follows it. Let go and they stop.
+- **Drag anywhere** like a thumbstick: a translucent ring appears under your finger (once the press has lasted 0.12 s, so taps and flicks never flash it) and your player runs the way you drag, faster the further you pull (10 px dead zone, full speed at 55 px). Let go and they stop. This works while carrying a net or prop too.
+- **Grab and drop by tap**: a quick tap on a net, bush or gnome within reach grabs it (a tap on the ball still kicks if the ball is nearer your finger), and a quick tap anywhere while carrying drops it. The Grab button still works. The first time you get near a net it says "Tap the net to grab it". Red's ball ring goes white and pulses when a tap will kick.
 - **Tap** (a press under 0.45 s that barely moves): if the ball is within about 2.5 m of you, you kick it hard and flat towards the spot you tapped (tap the blue goal to shoot). If it is out of reach you just run to that spot.
 - **Flick** (a swipe under 0.4 s and over 25 px) **to chip it**: with the ball in reach, it is lofted at 45 to 55 degrees in the direction of the swipe on the lawn. A longer, faster flick goes further (about 8 m for a short one, 25 m for a big one, bounces and roll included). A ring shows where the first bounce will land. Out of reach, a flick just runs that way. Holding and dragging for longer is still just running.
 - **Run into the ball** to dribble it.

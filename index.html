@@ -87,7 +87,9 @@
   .whistle .body { fill: currentColor; } .whistle .hole { fill: #0e1a12; }
   .whistle:disabled { opacity: 0.6; }
   .whistle.ready { box-shadow: 0 0 0 3px rgba(255, 210, 63, 0.35), 0 4px 16px rgba(0, 0, 0, 0.45); }
-  .grab[hidden], .whistle[hidden], .overlay[hidden], .banner[hidden], .bubble[hidden], .rule[hidden] { display: none; }
+  .grab[hidden], .whistle[hidden], .overlay[hidden], .banner[hidden], .bubble[hidden], .rule[hidden], .stick[hidden] { display: none; }
+  .stick { position: fixed; left: 0; top: 0; width: 110px; height: 110px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(238, 243, 232, 0.45); background: rgba(10, 22, 15, 0.22); pointer-events: none; }
+  .stick i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: rgba(238, 243, 232, 0.55); }
   .hud { z-index: 2; }  /* keep score and New game usable over the prompts */
   .overlay {
     position: fixed; inset: 0; display: grid; place-items: center; overflow-y: auto;
@@ -192,7 +194,7 @@
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="c" aria-label="3D back garden or beach with a football and two small goals. Press and hold to run, tap to kick, flick to chip, use the Grab button to push goals and props around, and the whistle button to call Biscuit the dog."></canvas></div>
+<div id="stage"><canvas id="c" aria-label="3D back garden or beach with a football and two small goals. Drag anywhere to run like a thumbstick, tap to kick, flick to chip, tap a net or prop to grab it, use the Grab button to push goals and props around, and the whistle button to call Biscuit the dog."></canvas></div>
 <header class="hud">
   <div class="brand" id="score" aria-live="polite"></div>
   <div class="hudr">
@@ -205,6 +207,7 @@
 <div class="bubble" id="bubble" hidden><b></b></div>
 <div class="toast" id="toast" hidden></div>
 <button class="grab" id="grab" type="button" hidden>Grab goal</button>
+<div class="stick" id="stick" hidden><i id="knob"></i></div>
 <button class="whistle" id="whistle" type="button" aria-label="Whistle for Biscuit" hidden><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="29"/><circle class="prog" id="wring" cx="32" cy="32" r="29"/><g class="body"><rect x="14" y="30" width="20" height="9" rx="2"/><circle cx="39" cy="36" r="10"/><circle cx="45" cy="23" r="3.6" fill="none" stroke="currentColor" stroke-width="2.4"/><path class="hole" d="M33 30h5v3h-5z"/></g><circle class="hole" cx="39" cy="36" r="3.2"/></svg></button>
 <div class="replay" id="replay"><div class="rbar top"></div><div class="rbar bot"><span>Tap anywhere to skip</span><button id="rskip" type="button">Skip</button></div><div class="rbadge"><i></i>REPLAY</div></div>
 <div class="overlay" id="overlay" hidden><div><h1 id="ovTitle"></h1><div class="ovtext" id="ovText"></div><div class="choices" id="ovButtons"></div></div></div>
@@ -1088,7 +1091,7 @@
     const rig = makeChar(CHARS[team]), mesh = rig.root;
     scene.add(mesh);
     const hb = team === 'red' ? 3.4 : 2.0;   // body height for the ball: it bounces off the top of the head; kicks reach 0.9 of it (the kid is lower)
-    return { mesh, rig, team, hb, reach: hb * 0.9, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : K.run,
+    return { mesh, rig, team, hb, reach: hb * 0.9, v: { x: 0, z: 0 }, target: null, throttle: 1, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : K.run,
       slowT: 0, slipT: 0, pud: null, fx: { t: 0, ph: 0, amp: 0, face: 0, kick: 0, look: 0, lookA: 0, stag: 0, stagD: 1, pose: null, hold: false } };
   });
 
@@ -1231,9 +1234,10 @@
 
   // ---- Simulation ----
   const LAND_K = 0.78;   // a chip's first bounce lands this fraction of its nominal distance away; the bounces and roll carry it the rest of the way
+  const inReach = p => ball.position.y <= p.reach && Math.hypot(ball.position.x - p.mesh.position.x, ball.position.z - p.mesh.position.z) - PLAYER_R - BALL_R <= KICK_RANGE;
   function kick(p, x, z, chip) {   // true if the ball was in reach. chip: a lob that lands about |(x, z) - ball| m away (8-25) instead of a flat drive
-    const bp = ball.position, pp = p.mesh.position;
-    if (p.carry || kid.held || p.kickCd > 0 || bp.y > p.reach || Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R > KICK_RANGE) return false;
+    const bp = ball.position;
+    if (p.carry || kid.held || p.kickCd > 0 || !inReach(p)) return false;
     dogDrop();
     if (ball !== mainBall.m) chip = false;   // the spare is never chipped
     if (ball === mainBall.m) lastTouch = chip ? 'chip' : null;
@@ -1372,7 +1376,7 @@
       const dx = t.x - pos.x, dz = t.z - pos.z, d = Math.hypot(dx, dz);
       if (d < 0.3 && !t.hold) p.target = null;
       else if (d > 0.05) {
-        const s = Math.min(p.speed * (p.carry ? p.carry.k || CARRY_K : 1) * (p.slowT > 0 ? 0.5 : 1) * V.run * (inWater(pos.x, pos.z) ? 0.5 : 1), d * 8);   // (a shirt pull halves it; sand is slower, wading halves it too)
+        const s = Math.min(p.speed * (p.carry ? p.carry.k || CARRY_K : 1) * (p.slowT > 0 ? 0.5 : 1) * p.throttle * V.run * (inWater(pos.x, pos.z) ? 0.5 : 1), d * 8);   // (a shirt pull halves it; sand is slower, wading halves it too)
         wx = dx / d * s; wz = dz / d * s;
       }
     }
@@ -2875,8 +2879,8 @@
     showScore();
     kickOff(true);
     overlay('Kickabout', `<p class="lead">You're <b>RED</b> at the bottom. Score in the <b class="bl">BLUE</b> net at the top.</p><ul>
-      <li><b>Hold</b> to run. <b>Tap</b> to kick. <b>Flick</b> to chip.</li>
-      <li><b>Grab</b> nets, bushes, gnomes... <b>Whistle</b> for Biscuit.</li>
+      <li><b>Drag</b> anywhere to run, like a thumbstick. <b>Tap</b> to kick. <b>Flick</b> to chip.</li>
+      <li><b>Tap</b> nets, bushes, gnomes... to grab them (tap again to drop). <b>Whistle</b> for Biscuit.</li>
       <li>First to ${WIN}. The kid makes up rules...</li></ul>`, begin);
   }
 
@@ -2972,6 +2976,7 @@
   // ---- Grab / Drop button: shows when Red is near a goal or prop nobody is holding, or is holding one ----
   const grabBtn = document.getElementById('grab');
   let grabGoal = null, hinted = false, tapNear = false;
+  const reachGap = (g, pp) => g.prop ? sd(g, pp.x, pp.z) - PLAYER_R : Math.hypot(g.mesh.position.x - pp.x, g.mesh.position.z - pp.z) - 3.2;   // the gap to the goal's edge (a net's centre is 3.2 m from it) or the prop's surface
   function updateGrab() {
     const me = players[0], pp = me.mesh.position, noTouch = is('notouch');
     grabGoal = null; tapNear = false;
@@ -2980,19 +2985,19 @@
       if (me.carry) label = 'Drop';
       else if (V.tap && SPR.cd <= 0 && SPR.t <= 0 && Math.hypot(pp.x - V.tap.x, pp.z - V.tap.z) < 2.6) { tapNear = true; label = 'Turn on sprinkler'; }   // (by the tap, that wins over anything nearby)
       else {
-        let best = 1.8;   // the gap to the goal's edge (a net's centre is 3.2 m from it) or the prop's surface; nets win a tie
+        let best = 1.8;   // nets win a tie
         for (const g of goals.concat(V.props)) {
-          const d = g.prop ? sd(g, pp.x, pp.z) - PLAYER_R : Math.hypot(g.mesh.position.x - pp.x, g.mesh.position.z - pp.z) - 3.2;
+          const d = reachGap(g, pp);
           if (!g.carrier && d < best) { best = d; grabGoal = g; }
         }
         if (grabGoal) label = grabGoal.prop ? (grabGoal.planted ? 'Pull up ' : 'Grab ') + grabGoal.name : noTouch ? 'No touching the nets!' : 'Grab goal';
       }
     }
-    if (grabGoal && grabGoal.owner && !noTouch && !hinted) {   // the first time you are near a net: pulse the button once per session and say what it is for
+    if (grabGoal && grabGoal.owner && !noTouch && !hinted) {   // the first time you are near a net: pulse the button once per session and say how to grab it
       hinted = true;
       grabBtn.classList.add('hint');
       setTimeout(() => grabBtn.classList.remove('hint'), 3600);
-      toast('Grab it! Hide your goal or block theirs', 3400, true);
+      toast('Tap the net to grab it', 3400, true);
     }
     grabBtn.hidden = !label;
     grabBtn.disabled = noTouch && !!grabGoal && !!grabGoal.owner && label !== 'Drop';
@@ -3013,7 +3018,7 @@
   }
   whistleBtn.addEventListener('click', () => whistle('red'));
 
-  // ---- Input: hold to run to your finger, quick tap to drive the ball, quick flick to chip it (or just run there if the ball is out of reach) ----
+  // ---- Input: drag anywhere to run like a thumbstick, quick tap to drive the ball (or grab / drop a net or prop), quick flick to chip it (or just run there if the ball is out of reach) ----
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -3036,37 +3041,70 @@
     m.quaternion.premultiply(rollQ);
   }
 
+  // A floating thumbstick: the dad runs the way the finger is dragged from where it went down, faster the further it is pulled
+  const stick = document.getElementById('stick'), knob = document.getElementById('knob');
+  const toScreen = (x, y, z) => {
+    const v = new THREE.Vector3(x, y, z).project(camera), r = canvas.getBoundingClientRect();
+    return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+  };
+  // A quick tap on a net or prop in reach grabs it, unless the ball is nearer the finger (then the tap is a kick)
+  function grabTap(sx, sy, gx, gz) {
+    const pp = players[0].mesh.position, bp = pickBall(pp).m.position, bs = toScreen(bp.x, bp.y, bp.z);
+    let best = null, bd = 50;   // px from the finger to the object's centre; a tap inside a prop's footprint is a direct hit
+    for (const g of goals.concat(V.props)) {
+      if (g.carrier || reachGap(g, pp) >= 1.8 || (g.owner && is('notouch'))) continue;
+      const c = at(g), s = toScreen(c.x, 1, c.z), d = g.prop && sd(g, gx, gz) <= 0 ? 0 : Math.hypot(s.x - sx, s.y - sy);
+      if (d < bd) { bd = d; best = g; }
+    }
+    return best && Math.hypot(bs.x - sx, bs.y - sy) > bd ? best : null;
+  }
+  // Each frame while a finger is down: the ring shows once the press has lasted 120 ms (so a tap or flick never flashes it), and the dad runs along the stick
+  function stickStep() {
+    const g = gesture;
+    if (!g) return;
+    if (!g.shown && performance.now() - g.t0 >= 120) { g.shown = true; stick.style.transform = `translate(${g.sx - 55}px, ${g.sy - 55}px)`; stick.hidden = false; }
+    const me = players[0], p = me.mesh.position;
+    me.throttle = g.f;
+    me.target = g.f > 0 && (phase === 'play' || phase === 'fence') ? { x: p.x + g.ux * 8, z: p.z + g.uz * 8 } : null;   // re-aimed every frame, so a still finger keeps the dad going
+  }
+
   canvas.addEventListener('pointerdown', e => {
     if ((phase !== 'play' && phase !== 'fence') || gesture || !pointerToGround(e)) return;   // (during a fence stoppage you can still run about)
     e.preventDefault();
-    gesture = { id: e.pointerId, t0: performance.now(), sx: e.clientX, sy: e.clientY, moved: false, x: hit.x, z: hit.z };
-    players[0].target = { x: hit.x, z: hit.z, hold: true };
+    gesture = { id: e.pointerId, t0: performance.now(), sx: e.clientX, sy: e.clientY, x: hit.x, z: hit.z, moved: false, shown: false, ux: 0, uz: 0, f: 0 };
     canvas.setPointerCapture(e.pointerId);
     canvas.classList.add('dragging');
   });
 
   canvas.addEventListener('pointermove', e => {
-    if (!gesture || e.pointerId !== gesture.id || !pointerToGround(e)) return;
-    if (Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy) > TAP_PX) gesture.moved = true;
-    if ((phase === 'play' || phase === 'fence') && !players[0].target) players[0].target = { hold: true };   // still holding after a goal or a kick-off
-    if (players[0].target) { players[0].target.x = hit.x; players[0].target.z = hit.z; }
+    if (!gesture || e.pointerId !== gesture.id) return;
+    const g = gesture, len = Math.hypot(e.clientX - g.sx, e.clientY - g.sy);
+    if (len > TAP_PX) g.moved = true;
+    if (!pointerToGround(e)) return;
+    const dx = hit.x - g.x, dz = hit.z - g.z, d = Math.hypot(dx, dz) || 1, k = Math.min(len, 55) / (len || 1);
+    g.ux = dx / d; g.uz = dz / d; g.f = clamp((len - 10) / 45, 0, 1);   // a 10 px dead zone; full speed at 55 px of pull
+    knob.style.transform = `translate(${(e.clientX - g.sx) * k}px, ${(e.clientY - g.sy) * k}px)`;   // the knob stays within the ring
   });
 
   let flash = { x: 0, z: 0, t: 0 };   // the ring stays a moment where a chip is meant to land
   function release(e) {
     if (!gesture || e.pointerId !== gesture.id) return;
-    const me = players[0], up = e.type === 'pointerup', ms = performance.now() - gesture.t0, len = Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy);
-    const tap = up && !gesture.moved && ms < TAP_MS, flick = up && !tap && ms < FLICK_MS && len > FLICK_PX && pointerToGround(e);
-    me.target = null;
-    if (tap && (phase === 'fence' || (phase === 'play' && !onBall(pickBall(me.mesh.position), () => kick(me, gesture.x, gesture.z))))) me.target = { x: gesture.x, z: gesture.z };
+    const g = gesture, me = players[0], up = e.type === 'pointerup', ms = performance.now() - g.t0, len = Math.hypot(e.clientX - g.sx, e.clientY - g.sy);
+    const tap = up && !g.moved && ms < TAP_MS, flick = up && !tap && ms < FLICK_MS && len > FLICK_PX && pointerToGround(e);
+    const grabbed = tap && phase === 'play' && !me.carry && grabTap(g.sx, g.sy, g.x, g.z);
+    gesture = null;
+    me.target = null; me.throttle = 1;
+    stick.hidden = true;
+    canvas.classList.remove('dragging');
+    if (tap && phase === 'play' && me.carry) drop(me);   // a tap anywhere drops what you carry
+    else if (grabbed) grab(me, grabbed);
+    else if (tap && (phase === 'fence' || (phase === 'play' && !onBall(pickBall(me.mesh.position), () => kick(me, g.x, g.z))))) me.target = { x: g.x, z: g.z };
     else if (flick && phase === 'play') {   // the swipe's direction on the ground, and how far it goes from how long and how fast it was
-      const ex = hit.x, ez = hit.z, dx = ex - gesture.x, dz = ez - gesture.z, L = Math.hypot(dx, dz) || 1, bp = ball.position;
+      const ex = hit.x, ez = hit.z, dx = ex - g.x, dz = ez - g.z, L = Math.hypot(dx, dz) || 1, bp = ball.position;
       const D = 8 + 17 * (0.6 * clamp((len - FLICK_PX) / 200, 0, 1) + 0.4 * clamp(len / ms / 2.5, 0, 1));
       if (kick(me, bp.x + dx / L * D, bp.z + dz / L * D, true)) flash = { x: bp.x + dx / L * D * LAND_K, z: bp.z + dz / L * D * LAND_K, t: 0.6 };
       else me.target = { x: ex, z: ez };
     }
-    gesture = null;
-    canvas.classList.remove('dragging');
   }
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
@@ -3232,7 +3270,9 @@
     kring.visible = !!ko && phase !== 'replay';
     if (ko) { kring.position.set(ko.x, 0.035, ko.z); kring.scale.setScalar(ko.r / KO_R); }
     ring.position.set(bp.x, gy, bp.z);
-    const pulse = reduceMotion ? 1 : 1 + 0.12 * Math.sin(clock.elapsedTime * 4);
+    const near = phase === 'play' && !players[0].carry && inReach(players[0]);   // Red can kick it from here: the ring turns white and pulses harder
+    ring.material.color.set(near ? '#ffffff' : V.ring);
+    const pulse = reduceMotion ? 1 : 1 + (near ? 0.2 : 0.12) * Math.sin(clock.elapsedTime * 4);
     ring.scale.set(pulse * BALL_R / BALL0, pulse * BALL_R / BALL0, 1);
     blob.visible = over && ball.visible;
     blob.position.set(bp.x, gy - 0.005, bp.z);
@@ -3245,13 +3285,14 @@
   function tick() {
     const dt = Math.min(clock.getDelta(), 0.05);
     wavT += dt; vanT = teaOn && V.sea ? vanT + dt : 0;
+    stickStep();
     if (phase !== 'replay') frame(dt);
     if (phase === 'replay') replayStep(dt);
     else { players.forEach(p => animate(p, dt)); animateDog(dt); record(); }
     syncProps(dt);
     updateGrab(); updateWhistle();
     placeBubble();
-    const t = players[0].target;
+    const t = gesture ? null : players[0].target;   // (the stick's run is not marked on the ground)
     flash.t -= dt;
     marker.visible = (!!t || flash.t > 0) && phase === 'play';
     if (t || flash.t > 0) marker.position.set((t || flash).x, 0.04, (t || flash).z);
