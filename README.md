@@ -51,7 +51,7 @@ Three difficulty levels, picked with big buttons ("4: distracted, cheats a LOT",
 
 The whole difference is one table, `AGES`, near the top of the script (a row per age: speed, reaction time, distraction, shot aim and wildness, chip and daft-chip frequency, shooting range, how often it drags its own net out of the way, how cheeky it is, how often it makes up rules, its height, and its keeper skill). 6 is the baseline described elsewhere in this file. The 4-year-old is slow, easily distracted, sprays shots about, rarely chips, makes up rules more often, moves nets more and is a poor keeper, and is a bit smaller. The 8-year-old is fast, accurate, chips more, plays more "properly" (fewer cheeky net moves and rules) and is a better keeper and taller. Each age also has a few extra lines ("I'm FOUR!", "My turn!", "Too easy.", "Get good, Dad!").
 
-Measured with a scripted stand-in for a decent but human-ish adult (it reacts late, dithers and fluffs some kicks), over 100 matches each, it wins about 95% against the 4, 80% against the 6 and 47% against the 8.
+Measured with a scripted stand-in for a decent but human-ish adult (it reacts late, dithers and fluffs some kicks), over 100 matches each, it wins about 90% against the 4, 80-85% against the 6 and 45% against the 8 (v10 measured 92 / 86 / 46 over 100 matches each; the kid's net-dodging is more eager now, which costs it more time than it saves).
 
 ## The kid talks, and makes up rules
 
