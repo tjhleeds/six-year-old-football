@@ -77,7 +77,17 @@
     touch-action: manipulation;
   }
   .grab:disabled { background: #d8d8d0; color: #4a4a44; box-shadow: none; font-size: 18px; letter-spacing: 0.03em; }
-  .grab[hidden], .overlay[hidden], .banner[hidden], .bubble[hidden], .rule[hidden] { display: none; }
+  .whistle {
+    position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); width: 60px; height: 60px; min-height: 0; min-width: 0; padding: 0; border-radius: 50%;
+    background: var(--hud-bg); color: var(--hud-fg); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); touch-action: manipulation;
+  }
+  .whistle svg { display: block; width: 100%; height: 100%; }
+  .whistle .track { fill: none; stroke: rgba(238, 243, 232, 0.22); stroke-width: 4; }
+  .whistle .prog { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 32px 32px; stroke-dasharray: 182.2; }
+  .whistle .body { fill: currentColor; } .whistle .hole { fill: #0e1a12; }
+  .whistle:disabled { opacity: 0.6; }
+  .whistle.ready { box-shadow: 0 0 0 3px rgba(255, 210, 63, 0.35), 0 4px 16px rgba(0, 0, 0, 0.45); }
+  .grab[hidden], .whistle[hidden], .overlay[hidden], .banner[hidden], .bubble[hidden], .rule[hidden] { display: none; }
   .hud { z-index: 2; }  /* keep score and New game usable over the prompts */
   .overlay {
     position: fixed; inset: 0; display: grid; place-items: center; overflow-y: auto;
@@ -136,7 +146,7 @@
   /* Instant replay: black letterbox bars slide in, a blinking REPLAY badge, and the live HUD steps aside. Tapping anywhere skips. */
   .replay { position: fixed; inset: 0; z-index: 3; visibility: hidden; cursor: pointer; --bar: clamp(40px, 12vh, 96px); }
   body.replaying .replay { visibility: visible; }
-  body.replaying .hud, body.replaying .rule, body.replaying .toast, body.replaying .grab { visibility: hidden; }
+  body.replaying .hud, body.replaying .rule, body.replaying .toast, body.replaying .grab, body.replaying .whistle { visibility: hidden; }
   .rbar { position: absolute; left: 0; right: 0; height: 0; overflow: hidden; background: #000; transition: height 0.35s ease-out; }
   body.replaying .rbar { height: var(--bar); }
   .rbar.top { top: 0; }
@@ -182,7 +192,7 @@
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="c" aria-label="3D back garden or beach with a football and two small goals. Press and hold to run, tap to kick, flick to chip, and use the Grab goal button to push a goal around."></canvas></div>
+<div id="stage"><canvas id="c" aria-label="3D back garden or beach with a football and two small goals. Press and hold to run, tap to kick, flick to chip, use the Grab button to push goals and props around, and the whistle button to call Biscuit the dog."></canvas></div>
 <header class="hud">
   <div class="brand" id="score" aria-live="polite"></div>
   <div class="hudr">
@@ -195,6 +205,7 @@
 <div class="bubble" id="bubble" hidden><b></b></div>
 <div class="toast" id="toast" hidden></div>
 <button class="grab" id="grab" type="button" hidden>Grab goal</button>
+<button class="whistle" id="whistle" type="button" aria-label="Whistle for Biscuit" hidden><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="29"/><circle class="prog" id="wring" cx="32" cy="32" r="29"/><g class="body"><rect x="14" y="30" width="20" height="9" rx="2"/><circle cx="39" cy="36" r="10"/><circle cx="45" cy="23" r="3.6" fill="none" stroke="currentColor" stroke-width="2.4"/><path class="hole" d="M33 30h5v3h-5z"/></g><circle class="hole" cx="39" cy="36" r="3.2"/></svg></button>
 <div class="replay" id="replay"><div class="rbar top"></div><div class="rbar bot"><span>Tap anywhere to skip</span><button id="rskip" type="button">Skip</button></div><div class="rbadge"><i></i>REPLAY</div></div>
 <div class="overlay" id="overlay" hidden><div><h1 id="ovTitle"></h1><div class="ovtext" id="ovText"></div><div class="choices" id="ovButtons"></div></div></div>
 
@@ -740,6 +751,7 @@
     dodge: { force: 1, ms: 1300, lines: ['Nope!', "Can't score now!", 'Not looking!'] },   // the tell before it drags its own net away from a shot
     koWait: { force: 1, ms: 1500, lines: ['Go on then!', 'Hurry up!'] },
     dogIn: { force: 1, lines: ['BISCUIT! NO!'] },
+    callDog: { force: 1, ms: 1500, lines: ['BISCUIT! Come here!', 'Biscuit! Here, boy!', 'BISCUIT! Come on!'] },   // the kid whistles for him
     dogTakes: { p: 0.8, lines: ['Biscuit, drop it!'] },
     dogKid: { force: 1, lines: ['Good boy Biscuit!', "He's on my team!"] },
     dogRed: { force: 1, lines: ['BISCUIT! NO!', "That doesn't count!"] },
@@ -895,6 +907,7 @@
         tone('triangle', f, t, b * 0.2 + 0.1, 0.32); tone('sine', f * 2, t, b * 0.2, 0.1); t += b * 0.2;
       });
     },
+    callDog() { [[1400, 0, 0.2, 2400], [2200, 0.26, 0.36, 3200]].forEach(([f, t, d, f1]) => tone('sine', f, t, d, 0.3, { f1, a: 0.02, hold: 0.8, vib: [34, 220] })); noise('bandpass', 3000, 3, 0, 0.6, 0.1, { a: 0.02 }); },   // a two-note whistle for the dog
     rip() { noise('bandpass', 900, 1.5, 0, 0.3, 0.8, { fc1: 250 }); tone('sine', 120, 0, 0.18, 0.5, { f1: 60 }); },   // a bush torn out of the ground
     clatter() { tone('sine', 140, 0, 0.07, 0.5, { f1: 90 }); for (let i = 0; i < 7; i++) noise('bandpass', rnd(1800, 5500), 7, rnd(0, 0.22), 0.02, 0.7); },   // a rattle of frame and net
   };
@@ -2032,6 +2045,7 @@
         k.seen = landSpot();
         if (k.state === 'attack' && !k.cheat && !is('notouch') && !is('keeper')) decide();   // no goal moves while nobody may touch the nets
       }
+      if (wcd.blue <= 0 && phase === 'play' && !ko && Math.random() < dt / 35) whistle('blue');   // now and then
       if (k.cheat ? cheatRun(dt) : K.cheat && cheatOk() && tryCheat(dt)) return;
       if (is('keeper')) { k.jam = k.stuck = k.back = k.charge = 0; k.shotIn = -1; return keep(dt); }
       // Ball pinned against the boundary with the kid pushing at it: back off for a moment and come at it again
@@ -2254,12 +2268,13 @@
     return null;
   }
 
-  function dogSpawn() {
+  function dogSpawn(called) {   // called: somebody whistled for him, so no "Biscuit's on the pitch!"
     const d = dog;
-    Object.assign(d, { state: 'enter', has: false, cd: 0, t: rnd(10, 15), life: 0, wp: null, path: [], jam: 0, lying: false, flip: 0, hop: 0, target: null });
+    Object.assign(d, { state: 'enter', has: false, cd: 0, t: rnd(10, 15), life: 0, wp: null, path: [], jam: 0, lying: false, flip: 0, hop: 0, target: null, mst: null, deliver: false });
     d.mesh.position.set(rnd(-3, 3), 0, HZ - 2); d.v.x = 0; d.v.z = -DOG_RUN; d.h = PI; d.mesh.visible = true;
-    toast("Biscuit's on the pitch!");
     S.yap(2);
+    if (called) return;
+    toast("Biscuit's on the pitch!");
     say('dogIn');
   }
   function dogDrop(by) {   // by: the player who bumped or kicked it loose, or nobody
@@ -2275,7 +2290,20 @@
   }
   function dogRest() {
     dogDrop();
-    Object.assign(dog, { state: 'rest', rt: rnd(5, 8), lying: false, wp: null, path: [], spot: restSpot() });
+    Object.assign(dog, { state: 'rest', rt: rnd(5, 8), lying: false, wp: null, path: [], spot: restSpot(), mst: null, deliver: false });
+  }
+
+  // Whistling for Biscuit (Red's button, or the kid now and then): whoever whistled last, he comes to them and goes for the ball, usually bringing it to them.
+  // The same cooldown for both, so he can be on either side.
+  const WHISTLE_CD = 25, wcd = { red: 0, blue: 0 };
+  function whistle(side) {
+    if (wcd[side] > 0 || phase !== 'play' || ko) return;
+    const d = dog, p = players[side === 'red' ? 0 : 1];
+    wcd[side] = WHISTLE_CD; S.callDog();
+    if (side === 'red') { toast('Biscuit! Here boy!', 1500); if (d.state === 'gone' && Math.random() < 0.5) say('dogIn'); } else say('callDog');
+    if (d.state === 'gone') dogSpawn(true);
+    else { d.life = Math.min(d.life, 15); d.t = Math.max(d.t, 12); if (d.has) d.deliver = true; else if (d.state !== 'enter') { d.state = 'come'; d.lying = false; } }
+    d.mst = p;
   }
 
   // Wander to random spots, dodging away from whoever is nearest; with the ball it sometimes makes a run through a goal mouth
@@ -2303,14 +2331,31 @@
     if (d.state === 'gone') return;
     d.t -= dt; d.cd -= dt; d.hop -= dt; d.life += dt; d.wpT -= dt;
     d.jam = d.target && !d.lying && Math.hypot(d.v.x, d.v.z) < 1 ? d.jam + dt : 0;
-    if (d.life > 45 && d.state !== 'leave') { dogDrop(); d.lying = false; d.state = 'leave'; }   // however it's going, it goes home in the end
+    if (d.life > 45 && d.state !== 'leave') { dogDrop(); d.lying = false; d.state = 'leave'; d.mst = null; }   // however it's going, it goes home in the end
     switch (d.state) {
       case 'enter':
         d.speed = DOG_RUN; d.target = { x: pos.x, z: GL - 5 };
-        if (pos.z < GL - 1.5) d.state = 'chase';
+        if (pos.z < GL - 1.5) d.state = d.mst ? 'come' : 'chase';
         break;
+      case 'come': {   // whistled for: runs to whoever whistled, then goes for the ball
+        const m = (d.mst || players[0]).mesh.position;
+        d.speed = DOG_RUN; d.target = via(pos.x, pos.z, m.x, m.z, 1.3);
+        if (Math.hypot(m.x - pos.x, m.z - pos.z) < PLAYER_R + DOG_R + 1.5) { d.state = 'chase'; d.hop = 0.4; S.yap(1); }
+        break;
+      }
       case 'chase': case 'carry': {
         if (d.t <= 0 || d.life > 30) return dogRest();
+        if (d.has && d.deliver && phase === 'play') {   // brings it to them, drops it and flops down beside them
+          const m = d.mst.mesh.position, who = d.mst;
+          d.speed = DOG_CARRY; d.target = via(pos.x, pos.z, m.x, m.z, 1.3);
+          if (Math.hypot(m.x - pos.x, m.z - pos.z) < 6) {
+            dogDrop();
+            Object.assign(d, { state: 'rest', rt: 3.5, lying: false, wp: null, path: [], spot: fixTarget(m.x + (m.x > 0 ? -4 : 4), m.z + (who.team === 'red' ? 2 : -2), 2.4), mst: null, deliver: false });
+            if (who.team === 'red') toast('Good boy!', 1400); else say('dogKid');
+            S.yap(1);
+          }
+          break;
+        }
         if (d.has || d.cd > 0 || phase !== 'play') { dogRoam(); break; }
         d.speed = DOG_RUN;
         const t = fixTarget(bp.x + ballV.x * 0.25, bp.z + ballV.z * 0.25, 1);
@@ -2318,6 +2363,8 @@
         if (Math.hypot(bp.x - pos.x, bp.z - pos.z) < 1.5 + BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 10 && bp.y < BALL_R + 1 && !kid.held) {
           d.has = true; d.state = 'carry'; d.t = Math.max(d.t, 4); d.wp = null; d.path = [];
           S.yap(1);
+          d.deliver = !!d.mst && Math.random() < 0.7;   // (a dog: now and then he gets the wrong idea and runs off with it)
+          if (d.mst && !d.deliver) { if (d.mst.team === 'red') toast('Biscuit got the wrong idea!', 1500); d.mst = null; }
           say('dogTakes');
         }
         break;
@@ -2331,7 +2378,7 @@
         break;
       case 'leave':
         d.speed = DOG_RUN; d.target = { x: 0, z: HZ - 2 };
-        if (pos.z > GL + 6) { d.state = 'gone'; d.mesh.visible = false; dogT = rnd(60, 90); }
+        if (pos.z > GL + 6) { d.state = 'gone'; d.mesh.visible = false; dogT = rnd(90, 140); d.mst = null; }
     }
   }
 
@@ -2446,7 +2493,8 @@
 
   function resetEvents() {
     dogDrop();
-    Object.assign(dog, { state: 'gone', lying: false, target: null }); dog.v.x = dog.v.z = 0; dog.mesh.visible = false;
+    Object.assign(dog, { state: 'gone', lying: false, target: null, mst: null, deliver: false }); dog.v.x = dog.v.z = 0; dog.mesh.visible = false;
+    wcd.red = 0; wcd.blue = rnd(15, 35);
     fence = null; nb.visible = false; ball.visible = true; ball.position.y = BALL_R; ballV.y = 0; document.body.classList.remove('fencing');
     teaOn = teaEnd = false; playT = 0; fenceCd = 0; tideMsg = 0; vanT = 0;
     resetProps();
@@ -2523,6 +2571,7 @@
   }
   function setBall(s) { BALL_R = BALL0 * s; ball.scale.setScalar(s); ball.position.y = Math.max(ball.position.y, BALL_R); }   // a ball in the air stays up (and drops when it shrinks)
   function chatter(dt) {
+    wcd.red -= dt; wcd.blue -= dt;
     if (dog.state === 'gone' && (dogT -= dt) <= 0 && !rule.id) dogSpawn();   // never while a rule card is up: it waits at the back door
     if (!teaOn && playT >= TEA_T && !kid.cheat) callTea();   // (one silly thing at a time: the cheats finish first)
     if (!rule.id) { if ((ruleT -= dt) <= 0) { if (kid.cheat) ruleT = 2; else startRule(); } }
@@ -2597,7 +2646,7 @@
     if (ko.side === 'red' && ko.idle > 1.5 && !ko.said) { ko.said = true; toast(ko.free ? 'Free kick: tap the ball!' : 'Your kick-off: tap the ball!', 2000); }
     if (ko.side === 'red' && ko.idle > 3.5) { say('koWait'); ko = null; }
   }
-  function begin() { ruleT = rnd(20, 35) * K.rules; idleT = rnd(8, 14); dogT = rnd(45, 75); playT = 0; sayCd = 0; readyGo('red'); }
+  function begin() { ruleT = rnd(20, 35) * K.rules; idleT = rnd(8, 14); dogT = rnd(70, 110); playT = 0; sayCd = 0; readyGo('red'); }
   function restart() { score.red = score.blue = 0; showScore(); kickOff(true); begin(); }
 
   function newGame() {
@@ -2606,7 +2655,8 @@
     kickOff(true);
     overlay('Kickabout', `<p class="lead">You're <b>RED</b> at the bottom. Score in the <b class="bl">BLUE</b> net at the top.</p><ul>
       <li><b>Hold</b> to run. <b>Tap</b> to kick. <b>Flick</b> to chip.</li>
-      <li><b>Grab</b> a net to push it about. First to ${WIN}. The kid makes up rules...</li></ul>`, begin);
+      <li><b>Grab</b> nets, bushes, gnomes... <b>Whistle</b> for Biscuit.</li>
+      <li>First to ${WIN}. The kid makes up rules...</li></ul>`, begin);
   }
 
   function goal(team) {
@@ -2703,6 +2753,16 @@
     if (phase !== 'play') return;
     if (players[0].carry) drop(players[0]); else if (grabGoal) grab(players[0], grabGoal);
   });
+
+  const whistleBtn = document.getElementById('whistle'), wring = document.getElementById('wring');
+  let wprog = -1;
+  function updateWhistle() {   // the ring fills over the cooldown
+    whistleBtn.hidden = phase === 'overlay';
+    const f = clamp(1 - wcd.red / WHISTLE_CD, 0, 1), on = phase === 'play' && !ko && f >= 1;
+    whistleBtn.disabled = !on; whistleBtn.classList.toggle('ready', on);
+    if (Math.abs(f - wprog) > 0.005) { wprog = f; wring.style.strokeDashoffset = 182.2 * (1 - f); }
+  }
+  whistleBtn.addEventListener('click', () => whistle('red'));
 
   // ---- Input: hold to run to your finger, quick tap to drive the ball, quick flick to chip it (or just run there if the ball is out of reach) ----
   const raycaster = new THREE.Raycaster();
@@ -2939,7 +2999,7 @@
     if (phase === 'replay') replayStep(dt);
     else { players.forEach(p => animate(p, dt)); animateDog(dt); record(); }
     syncProps(dt);
-    updateGrab();
+    updateGrab(); updateWhistle();
     placeBubble();
     const t = players[0].target;
     flash.t -= dt;
