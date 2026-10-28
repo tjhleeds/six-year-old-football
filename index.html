@@ -723,7 +723,7 @@
     8: { name: 'quick feet, no mercy', run: 9.8, react: 0.45, distract: 0.015, spread: 0.02, wild: 0.08, wildErr: 0.25, chip: 1.5, silly: 0.2, range: 26, defend: 0.9, cheek: 0.4, rules: 1.5, size: 1.14, cheat: 0.1, out: 0,
       keepRun: 5.6, swat: 0.2, read: 0.5, lunge: 1.8, keepReact: 0, back: 4, jump: 2.5 },
   };
-  let age = 6, K = AGES[6], rec = {};   // the kid's age and its row; wins and losses per age: { 4: { w, l }, ... }
+  let age = 6, K = AGES[6], kidMul = null, rec = {};   // the kid's age and its row; wins and losses per age: { 4: { w, l }, ... }
   try {   // storage can be blocked: the kid is 6 and the record empty
     const a = +localStorage.getItem('kickabout-age'), r = JSON.parse(localStorage.getItem('kickabout-records'));
     if (AGES[a]) { age = a; K = AGES[a]; }
@@ -751,6 +751,8 @@
     dodge: { force: 1, ms: 1300, lines: ['Nope!', "Can't score now!", 'Not looking!'] },   // the tell before it drags its own net away from a shot
     koWait: { force: 1, ms: 1500, lines: ['Go on then!', 'Hurry up!'] },
     dogIn: { force: 1, lines: ['BISCUIT! NO!'] },
+    plonk: { force: 1, ms: 1500, lines: ['My bush is the goalie!'] },   // the kid plants a prop in its own goal mouth (the line is made up from the prop's name)
+    clearProp: { force: 1, ms: 1300, lines: ['Out of my way!', 'Shoo!'] },   // ...or drags one out of your goal
     callDog: { force: 1, ms: 1500, lines: ['BISCUIT! Come here!', 'Biscuit! Here, boy!', 'BISCUIT! Come on!'] },   // the kid whistles for him
     dogTakes: { p: 0.8, lines: ['Biscuit, drop it!'] },
     dogKid: { force: 1, lines: ['Good boy Biscuit!', "He's on my team!"] },
@@ -996,6 +998,7 @@
   const rigScale = CHARS.blue.s * CHARS.blue.k, kidRig = players[1].rig, kidTop = kidRig.top;
   function setAge(a) {
     age = a; K = AGES[a];
+    if (kidMul) { K = Object.assign({}, K); for (const f in kidMul) K[f] *= kidMul[f]; }   // a venue can make the kid a bit better or worse
     kidRig.rig.scale.setScalar(rigScale * K.size);
     kidRig.top = kidTop * K.size;
     players[1].hb = 2.0 * K.size; players[1].reach = players[1].hb * 0.9; players[1].speed = K.run;
@@ -1787,7 +1790,7 @@
 
   function setVenue(id) {
     V = VENUES[id] || (VENUES[id] = makeBeach());
-    venueId = id;
+    venueId = id; kidMul = V.kid || null; setAge(age);
     Object.values(VENUES).forEach(v => { v.group.visible = v === V; });
     loadObst();
     scene.background.set(V.sky); hemi.groundColor.set(V.ground); sun.color.set(V.sun); ring.material.color.set(V.ring);
@@ -1808,7 +1811,7 @@
   function makeKid(p, other) {
     const me = p.team, s = me === 'blue' ? -1 : 1;      // s: sign of z at the kid's own end
     const own = goals.find(g => g.owner === me), opp = goals.find(g => g.owner !== me);
-    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45), cheat: rnd(8, 16), tide: 4 }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0, cheat: null, held: false, tryT: -9, outAt: 0 };
+    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45), cheat: rnd(8, 16), tide: 4, clear: 3, plonk: rnd(20, 35), unplonk: 0 }, mine: null, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0, cheat: null, held: false, tryT: -9, outAt: 0 };
     // Heads for a spot, steering round the clutter. Carrying a goal it goes straight in the last stretch: the spot may be hard against something on purpose
     const to = (x, z) => {
       const pp = p.mesh.position, rad = p.carry ? p.carry.prop ? PLAYER_R + p.carry.sz + 0.4 : 2.6 : PLAYER_R + 0.3, t = p.carry ? { x, z } : fixTarget(x, z, rad);
@@ -1913,7 +1916,7 @@
       return true;
     }
 
-    function startHaul(g, legs, chase) { Object.assign(k, { state: 'haul', t: 0, g, legs, chase: !!chase, had: false, legT: 0 }); }
+    function startHaul(g, legs, chase) { Object.assign(k, { state: 'haul', t: 0, g, legs, chase: !!chase, had: false, legT: 0, x0: at(g).x, z0: at(g).z }); }
     // Put a goal back where it belongs, finishing with a push toward the pitch so the mouth faces out
     const tidy = g => { const h = homeSpot(g); startHaul(g, [{ x: h.x, z: h.z }, { x: h.x, z: h.z - Math.sign(g.home.z) * 5 }]); };
     // Haul a goal to a parking spot: swing in from behind so the mouth ends up facing the way it was pushed
@@ -1922,6 +1925,7 @@
       startHaul(g, [{ x: sp.x - f.x * 6, z: sp.z - f.z * 6 }, { x: sp.x, z: sp.z, f }]);
     };
     function endHaul(dizzy) {
+      if (k.g && k.g.prop && Math.hypot(k.g.x - k.x0, k.g.z - k.z0) < 1.5) { k.g.noT = T + 8; k.g.tries = (k.g.tries || 0) + 1; }   // a prop that would not budge: another one gets a turn, and a different way next time
       drop(p); k.sea = false;
       k.state = 'attack'; k.had = false;
       k.pause = (dizzy ? rnd(0.6, 1) : rnd(0.2, 0.6)) * K.react;
@@ -2003,6 +2007,29 @@
       if (blocked(opp) && !opp.carrier && k.cd.fix <= 0 && Math.random() < 0.5) {   // it wants to score, so it puts their goal back too
         tidy(opp);
         k.cd.fix = 10;
+        return;
+      }
+      const bl = blocker(opp);   // a prop shuts Red's net and it wants to score: it drags the thing off (to its nearer side, then the other, then straight up the pitch, if something else is in the way)
+      if (bl && k.cd.clear <= 0 && dm > 9 && Math.random() < 0.7) {
+        const l = toLocal(opp, bl.x, bl.z), sg = l.x >= 0 ? 1 : -1, [ux, uz] = [[sg, 0], [-sg, 0], [0, 1]][(bl.tries || 0) % 3];
+        const w = toWorld(opp, ux * (PX + bl.sz + 2.4), MOUTH - 1.5 - bl.sz - uz * 7), q = fixTarget(w.x, w.z, bl.sz);
+        k.cd.clear = 4; k.cd.fix = Math.max(k.cd.fix, 5);
+        say('clearProp', Math.random() < 0.5 ? undefined : `${bl.name}, go away!`); startHaul(bl, [q]);
+        return;
+      }
+      if (lurk && !shot && !own.carrier && k.cd.plonk <= 0 && !blocker(own) && Math.random() < 0.3) {   // defending: plonks a bush (or the gnome...) in its own goal mouth: "My bush is the goalie!"
+        const me = p.mesh.position, ok = V.props.filter(o => !o.carrier && !o.pool && Math.hypot(o.x - me.x, o.z - me.z) < 14 && Math.hypot(o.x - mw.x, o.z - mw.z) > 5);
+        const o = ok.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
+        if (o) {
+          const w = toWorld(own, (Math.random() < 0.5 ? -1 : 1) * rnd(0.6, 1.6), MOUTH - o.sz - 1.1);
+          k.mine = o; k.cd.plonk = rnd(35, 55); k.cd.unplonk = rnd(14, 22);
+          say('plonk', `My ${o.name} is the goalie!`); startHaul(o, [{ x: w.x, z: w.z }]);
+          return;
+        }
+      }
+      if (k.mine && k.cd.unplonk <= 0 && !k.mine.carrier && dm > 12) {   // the goalie has done its bit: back to where it came from
+        const o = k.mine, q = fixTarget(o.home.x, o.home.z, o.sz);
+        k.mine = null; startHaul(o, [q]);
         return;
       }
       const sulk = mood() === 'sulk';   // sulking: more cheeky goal moves
@@ -2171,7 +2198,8 @@
     });
   }
   function resetProps() {   // a new match: everything back where it started (planted bushes are put back in too)
-    for (const o of V.props) { o.x = o.home.x; o.z = o.home.z; o.carrier = null; o.planted = !!o.plant; o.fall = null; }
+    for (const o of V.props) { o.x = o.home.x; o.z = o.home.z; o.carrier = null; o.planted = !!o.plant; o.fall = null; o.tries = o.noT = 0; }
+    kid.mine = null;
   }
   function syncProps(dt) {
     for (const o of V.props) {
@@ -2185,6 +2213,10 @@
       }
     }
   }
+  // How much of goal g's mouth a prop shuts: the share of nine ball-wide lanes across the mouth that it blocks, at either of two distances in front of the line. blocker: the worst such prop (it must shut two lanes or more)
+  const LANES = [-2.2, -1.65, -1.1, -0.55, 0, 0.55, 1.1, 1.65, 2.2];
+  const shut = (g, o) => LANES.filter(lx => [1, 3].some(d => { const w = toWorld(g, lx, MOUTH - d); return sd(o, w.x, w.z) < BALL0 + 0.1; })).length / LANES.length;
+  const blocker = g => V.props.filter(o => !o.carrier && !(o.noT > T) && shut(g, o) >= 0.2).sort((a, b) => shut(g, b) - shut(g, a))[0];
   VENUES.garden.props = makeProps(gardenG, GARDEN_PROPS);
   VENUES.garden.pool = VENUES.garden.props.find(o => o.pool);
 
