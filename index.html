@@ -157,6 +157,11 @@
   .age small { font-size: 14px; color: var(--hud-muted); line-height: 1.2; }
   .age.on { background: var(--accent); color: var(--accent-ink); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); }
   .age.on small { color: rgba(27, 22, 0, 0.75); }
+  /* Where are we playing?: two small chips above the age buttons */
+  .venues { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .venues p { grid-column: span 2; margin: 0; }
+  .venue { min-height: 40px; font-size: 18px; text-transform: none; letter-spacing: 0.02em; box-shadow: inset 0 0 0 2px rgba(238, 243, 232, 0.25); }
+  .venue.on { background: var(--accent); color: var(--accent-ink); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); }
   @media (max-height: 700px) {
     .overlay h1 { font-size: 32px; margin-bottom: 4px; }
     .ovtext { font-size: 17px; margin-bottom: 12px; }
@@ -217,13 +222,14 @@
   const rnd = (a, b) => a + Math.random() * (b - a);
   const C = hex => new THREE.Color(hex).convertSRGBToLinear();   // r128 reads hex as linear; this keeps colours as typed
 
-  // Solid garden clutter (ball, players and goals can't pass): circles {x, z, r} and boxes {x, z, hx, hz}
-  const OBST = [
-    { x: 8.2, z: -19.5, hx: 2.6, hz: 2.4, h: 3 },   // shed, top right (1.2 m gaps to both fences: too tight for a ball); h = how tall it stands: a ball clears the low ones
-    { x: -8, z: 8, r: 0.6, h: Infinity },           // tree trunk, left (the canopy is part of it)
-    { x: 11, z: 9, hx: 1, hz: 4, h: 0.45 },         // flower bed along the right fence
-    { x: -7.5, z: -8, r: 2.2, h: 0.5 },             // paddling pool, upper left
+  // Solid clutter (ball, players and goals can't pass): circles {x, z, r} and boxes {x, z, hx, hz}; snd: what the ball sounds like off it. OBST is the current venue's list.
+  const GOBST = [
+    { x: 8.2, z: -19.5, hx: 2.6, hz: 2.4, h: 3, snd: 'shed' },   // shed, top right (1.2 m gaps to both fences: too tight for a ball); h = how tall it stands: a ball clears the low ones
+    { x: -8, z: 8, r: 0.6, h: Infinity, snd: 'wood' },           // tree trunk, left (the canopy is part of it)
+    { x: 11, z: 9, hx: 1, hz: 4, h: 0.45, snd: 'soft' },         // flower bed along the right fence
+    { x: -7.5, z: -8, r: 2.2, h: 0.5, snd: 'pool', pool: true }, // paddling pool, upper left
   ];
+  const OBST = [];
 
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -238,7 +244,8 @@
   const camera = new THREE.PerspectiveCamera(40, 1, 1, 1000);
 
   // ---- Lights: a sunny afternoon ----
-  scene.add(new THREE.HemisphereLight('#dff0ff', '#6a8a45', 0.6));
+  const hemi = new THREE.HemisphereLight('#dff0ff', '#6a8a45', 0.6);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff0cf', 0.8);
   sun.position.set(-30, 70, 35);
   sun.castShadow = true;
@@ -316,21 +323,23 @@
     });
   }
 
+  const gardenG = new THREE.Group();   // everything that is only the back garden (the beach has its own group)
+  scene.add(gardenG);
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(2 * GW, 2 * GL), new THREE.MeshLambertMaterial({ map: makeLawnTexture() }));
   lawn.rotation.x = -Math.PI / 2;
   lawn.receiveShadow = true;
-  scene.add(lawn);
+  gardenG.add(lawn);
 
   // The neighbours' lawn and hedges beyond the fence
   const verge = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshLambertMaterial({ color: C('#6d9a48') }));
   verge.rotation.x = -Math.PI / 2;
   verge.position.y = -0.03;
-  scene.add(verge);
+  gardenG.add(verge);
   const hedgeMat = new THREE.MeshLambertMaterial({ color: C('#2f6b32') });
   [[0, -GL - 2.2, 2 * GW + 8, 1.6], [-GW - 2.2, 12, 1.6, 2 * GL + 2 * PATIO], [GW + 2.2, 12, 1.6, 2 * GL + 2 * PATIO]].forEach(([x, z, w, d]) => {
     const hedge = new THREE.Mesh(new THREE.BoxGeometry(w, 2.6, d), hedgeMat);
     hedge.position.set(x, 1.3, z);
-    scene.add(hedge);
+    gardenG.add(hedge);
   });
 
   // ---- Fence: slatted panels and posts along both sides and the far end ----
@@ -355,7 +364,7 @@
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, FENCE_H, d), mats);
     m.position.set(x, FENCE_H / 2, z);
     m.castShadow = m.receiveShadow = true;
-    scene.add(m);
+    gardenG.add(m);
   }
   const FT = 0.16;
   [-1, 1].forEach(sx => panel(sx * (GW + FT / 2), (FENCE_Z0 + FENCE_Z1) / 2, FT, FENCE_Z1 - FENCE_Z0, [0, 1]));
@@ -367,7 +376,7 @@
   const pm = new THREE.Matrix4();
   postPos.forEach(([x, z], i) => posts.setMatrixAt(i, pm.makeTranslation(x, (FENCE_H + 0.3) / 2, z)));
   posts.castShadow = true;
-  scene.add(posts);
+  gardenG.add(posts);
 
   // ---- Patio: a low garden wall at the near end, paving slabs, and the back of the house ----
   const wallMat = new THREE.MeshLambertMaterial({ color: C('#b4694a') });
@@ -375,10 +384,10 @@
   const wall = new THREE.Mesh(new THREE.BoxGeometry(2 * GW + 0.4, 0.5, 0.5), wallMat);
   wall.position.set(0, 0.25, GL + 0.25);
   wall.castShadow = wall.receiveShadow = true;
-  scene.add(wall);
+  gardenG.add(wall);
   const coping = new THREE.Mesh(new THREE.BoxGeometry(2 * GW + 0.4, 0.08, 0.62), stoneMat);
   coping.position.set(0, 0.54, GL + 0.25);
-  scene.add(coping);
+  gardenG.add(coping);
   const slabTex = canvasTex(256, 256, (g, S) => {
     for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
       g.fillStyle = `hsl(${rnd(28, 40)}, ${rnd(8, 14)}%, ${rnd(62, 72)}%)`;
@@ -393,31 +402,31 @@
   patio.rotation.x = -Math.PI / 2;
   patio.position.set(0, 0.01, GL + 0.5 + PATIO / 2);
   patio.receiveShadow = true;
-  scene.add(patio);
+  gardenG.add(patio);
   const HZ = GL + 0.5 + PATIO;   // the house's back wall
   const house = new THREE.Mesh(new THREE.BoxGeometry(2 * GW + 0.4, 6, 0.6), new THREE.MeshLambertMaterial({ color: C('#d29a72') }));
   house.position.set(0, 3, HZ + 0.3);
-  scene.add(house);
+  gardenG.add(house);
   [[0, 1.5, 1.8, 3, '#2f6f6a'], [-7, 2.6, 3, 1.8, '#a9d6ec'], [7, 2.6, 3, 1.8, '#a9d6ec']].forEach(([x, y, w, h, col]) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), new THREE.MeshLambertMaterial({ color: C(col) }));
     m.position.set(x, y, HZ - 0.02);
-    scene.add(m);
+    gardenG.add(m);
   });
   const backStep = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.3, 1.1), stoneMat);   // the back step
   backStep.position.set(0, 0.15, HZ - 0.55);
   backStep.castShadow = true;
-  scene.add(backStep);
+  gardenG.add(backStep);
   [[-8.5, GL + 2.5], [9, GL + 3.5]].forEach(([x, z]) => {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.5, 0.9, 14), new THREE.MeshLambertMaterial({ color: C('#c0643a') }));
-    pot.position.set(x, 0.45, z); pot.castShadow = true; scene.add(pot);
+    pot.position.set(x, 0.45, z); pot.castShadow = true; gardenG.add(pot);
     const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 1), new THREE.MeshStandardMaterial({ color: C('#3c8a3a'), roughness: 1, flatShading: true }));
-    bush.position.set(x, 1.3, z); bush.castShadow = true; scene.add(bush);
+    bush.position.set(x, 1.3, z); bush.castShadow = true; gardenG.add(bush);
   });
 
   // ---- Garden clutter ----
   // Shed (top right): green walls, a door, and a sloping felt roof with a little overhang
   {
-    const o = OBST[0], shed = new THREE.Group();
+    const o = GOBST[0], shed = new THREE.Group();
     shed.position.set(o.x, 0, o.z);
     const mesh = (geo, col, x, y, z) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: C(col) })); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; shed.add(m); return m; };
     mesh(new THREE.BoxGeometry(2 * o.hx - 0.6, 2.5, 2 * o.hz - 0.6), '#5f8f6d', 0, 1.25, 0);
@@ -426,11 +435,12 @@
     mesh(new THREE.BoxGeometry(1.4, 1.9, 0.08), '#8a5a34', -0.5, 0.95, o.hz - 0.3 + 0.04);
     mesh(new THREE.BoxGeometry(0.12, 0.12, 0.1), '#e8d9a0', -0.05, 1, o.hz - 0.3 + 0.1);
     mesh(new THREE.BoxGeometry(0.08, 0.9, 1.3), '#bfe3f2', -(o.hx - 0.3) - 0.04, 1.5, 0);
-    scene.add(shed);
+    gardenG.add(shed);
   }
-  // Tree: round trunk (collides) and a small see-through canopy so it hides little of the lawn
+  // Tree: round trunk (collides) and a small see-through canopy that thins out further when a player or the ball is under it
+  const gardenFade = [];
   {
-    const o = OBST[1], tree = new THREE.Group();
+    const o = GOBST[1], tree = new THREE.Group();
     tree.position.set(o.x, 0, o.z);
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 0.8, o.r, 4, 12), new THREE.MeshLambertMaterial({ color: C('#6b4a2b') }));
     trunk.position.y = 2; trunk.castShadow = true;
@@ -441,11 +451,12 @@
       c.position.set(x, y, z); c.castShadow = true;
       tree.add(c);
     });
-    scene.add(tree);
+    gardenFade.push({ mat: leaf, base: 0.5, low: 0.12, x: o.x, z: o.z, r: 3.6 });
+    gardenG.add(tree);
   }
   // Flower bed along the right fence: timber border, soil and blooms
   {
-    const o = OBST[2], bed = new THREE.Group();
+    const o = GOBST[2], bed = new THREE.Group();
     bed.position.set(o.x, 0, o.z);
     const wood = new THREE.MeshLambertMaterial({ color: C('#8a5a34') });
     [[0, -o.hz + 0.12, 2 * o.hx, 0.24], [0, o.hz - 0.12, 2 * o.hx, 0.24], [-o.hx + 0.12, 0, 0.24, 2 * o.hz], [o.hx - 0.12, 0, 0.24, 2 * o.hz]].forEach(([x, z, w, d]) => {
@@ -462,11 +473,11 @@
     }) }));
     soil.rotation.x = -Math.PI / 2; soil.position.y = 0.4; soil.receiveShadow = true;
     bed.add(soil);
-    scene.add(bed);
+    gardenG.add(bed);
   }
   // Paddling pool (upper left): blue wall, yellow rim, water, and a duck
   {
-    const o = OBST[3], pool = new THREE.Group();
+    const o = GOBST[3], pool = new THREE.Group();
     pool.position.set(o.x, 0, o.z);
     const wallM = new THREE.Mesh(new THREE.CylinderGeometry(o.r, o.r - 0.1, 0.5, 40, 1, true), new THREE.MeshLambertMaterial({ color: C('#2e8fe0'), side: THREE.DoubleSide }));
     wallM.position.y = 0.25; wallM.castShadow = true;
@@ -480,7 +491,7 @@
     const beak = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.12), new THREE.MeshLambertMaterial({ color: C('#ff8a2a') })); beak.position.set(0.45, 0.28, 0); duck.add(beak);
     duck.position.set(0.5, 0.45, 0.4);
     pool.add(wallM, rim, water, duck);
-    scene.add(pool);
+    gardenG.add(pool);
   }
 
   // ---- Goals ----
@@ -734,21 +745,21 @@
     if (r && typeof r === 'object') rec = r;
   } catch (e) {}
   const recOf = a => ({ w: +(rec[a] && rec[a].w) || 0, l: +(rec[a] && rec[a].l) || 0 });
-  const remember = () => { try { localStorage.setItem('kickabout-age', age); localStorage.setItem('kickabout-records', JSON.stringify(rec)); } catch (e) {} };
+  const remember = () => { try { localStorage.setItem('kickabout-age', age); localStorage.setItem('kickabout-records', JSON.stringify(rec)); localStorage.setItem('kickabout-venue', venueId); } catch (e) {} };
 
   // ---- The kid's voice: edit freely. p = chance it speaks up per event; force skips the cooldown; ms = how long the bubble stays;
   // sulk / cocky lines are mixed in when it is losing / winning by 2+. ----
   const SAY = {
-    kidScores: { force: 1, lines: ['GOOOAL!', 'Did you SEE that?!', "I'm the best in the world!", 'Easy peasy!'], cocky: ['Too easy!', 'Is that all you\'ve got?'], a4: ["I'm FOUR!", 'My turn!', 'I did a goal!'], a8: ['Too easy.', 'Get good, Dad!'] },
-    redScores: { force: 1, lines: ["That doesn't count!", "I wasn't ready!", 'Not fair!', '...fine, it counts.', 'You cheated!'], sulk: ['Not fair! Not fair!', "I'm telling Mummy!", "I'm not playing anymore!"], cocky: ['I let you have that one!', 'Lucky!'], a4: ["But I'm only FOUR!", 'My turn!'], a8: ['Lucky.', "Beginner's luck."] },
-    kidGrabOwn: { p: 0.6, lines: ['My goal lives here now!', "Can't score now!", "It's a secret goal!"] },
-    kidGrabYours: { p: 0.6, lines: ["Your goal's going on holiday!", "Where's your goal gone?", 'Oops, it moved!'] },
+    kidScores: { force: 1, beach: ['SPLASH! GOAL!', 'Sandy goal!'], lines: ['GOOOAL!', 'Did you SEE that?!', "I'm the best in the world!", 'Easy peasy!'], cocky: ['Too easy!', 'Is that all you\'ve got?'], a4: ["I'm FOUR!", 'My turn!', 'I did a goal!'], a8: ['Too easy.', 'Get good, Dad!'] },
+    redScores: { force: 1, beach: ['A wave did that!', 'The sand made me slow!'], lines: ["That doesn't count!", "I wasn't ready!", 'Not fair!', '...fine, it counts.', 'You cheated!'], sulk: ['Not fair! Not fair!', "I'm telling Mummy!", "I'm not playing anymore!"], cocky: ['I let you have that one!', 'Lucky!'], a4: ["But I'm only FOUR!", 'My turn!'], a8: ['Lucky.', "Beginner's luck."] },
+    kidGrabOwn: { p: 0.6, beach: ["The sea can't have it!", 'Up the beach!'], lines: ['My goal lives here now!', "Can't score now!", "It's a secret goal!"] },
+    kidGrabYours: { p: 0.6, beach: ['Splash! Your goal!', 'Bye bye goal!'], lines: ["Your goal's going on holiday!", "Where's your goal gone?", 'Oops, it moved!'] },
     redGrab: { p: 0.7, lines: ['Hey! Put it back!', "That's cheating!", 'Oi! No moving!'] },
     bumped: { p: 0.7, lines: ['Ow! Foul!', 'Penalty!', 'Ref! REF!', 'You pushed me!'] },
     fetched: { force: 1, lines: ["I'll get it!", 'Wait, I got it!'] },
     fetchedPool: { force: 1, lines: ["Ball's in the pond!", 'The pool ate it!'] },
-    miss: { p: 0.8, lines: ['The wind did that.', 'It hit a bump!', 'That was a practice one.'] },
-    idle: { p: 0.7, lines: ['Daddy, watch this!', "I'm Messi!", 'Five more minutes!', 'Can we have ice cream after?'], sulk: ['This game is rubbish!', 'I want a different ball!'], cocky: ["I'm SO good at this!", 'Ronaldo who?', 'Is that all you\'ve got?'],
+    miss: { p: 0.8, beach: ['The sand did that.', 'A crab got in the way!'], lines: ['The wind did that.', 'It hit a bump!', 'That was a practice one.'] },
+    idle: { p: 0.7, beach: ["I'm a crab!", 'Look, a shell!', 'Can we go in the sea?', 'I want a 99!'], lines: ['Daddy, watch this!', "I'm Messi!", 'Five more minutes!', 'Can we have ice cream after?'], sulk: ['This game is rubbish!', 'I want a different ball!'], cocky: ["I'm SO good at this!", 'Ronaldo who?', 'Is that all you\'ve got?'],
       a4: ["I'm FOUR!", 'My turn!', 'I need a wee!'], a8: ['Too easy.', 'Get good, Dad!', 'Is that your best?'] },
     ruleEnd: { force: 1, lines: ["OK that rule's finished.", "That rule's all done.", 'Rule over! Now another one!'] },
     rule: { force: 1, ms: 2200, lines: ['NEW RULE!', 'My rules!'] },   // the card under the bubble says which
@@ -761,8 +772,15 @@
     overFence: { force: 1, ms: 1300, lines: ['Over the fence!', 'You get it!'] },
     neighbour: { force: 1, ms: 1150, lines: ['Is this yours AGAIN?'] },
     mum: { force: 1, ms: 2800, lines: ["Tea's ready!"] },
-    teaWins: { lines: ['I WIN! Now tea!', 'Winner picks pudding!'] },
-    teaLoses: { lines: ["But I wasn't finished!", 'Five more minutes!', "That's not fair, Mum called!"] },
+    // The beach: its own events, and extra lines (the `beach` key of an existing event is mixed in there)
+    tide: { force: 1, ms: 1500, lines: ["The tide's coming!", 'The sea is coming!', 'Uh oh, water!'] },
+    moveNets: { force: 1, ms: 1500, lines: ['Move the nets!', 'MOVE THE NETS!', 'The sea wants our goals!'] },
+    castle: { force: 1, ms: 1500, lines: ['MY CASTLE!', 'My castle! MY CASTLE!', 'I spent ages on that!'] },
+    seaGoal: { p: 0.85, lines: ["The sea's got your goal!", 'Your goal is swimming!', 'Go and fetch it, then!'] },
+    deckman: { force: 1, ms: 1300, lines: ['Watch my sandwiches!', 'Mind my sandwiches!', 'Oi! My sandwiches!'] },
+    iceCream: { force: 1, ms: 2800, lines: ['Ice creams!', 'Ice creams! Next goal wins!'] },
+    teaWins: { beach: ['I WIN! Now ice cream!', 'Winner gets a 99!'], lines: ['I WIN! Now tea!', 'Winner picks pudding!'] },
+    teaLoses: { beach: ['But the van will go!', "I wanted a 99!"], lines: ["But I wasn't finished!", 'Five more minutes!', "That's not fair, Mum called!"] },
     kidWins: { lines: ['I WIN! I WIN!', "I'm the champion!", 'Told you I was the best!'], a4: ["I'm FOUR and I WIN!"], a8: ['Too easy.', 'Get good, Dad!'] },
     kidLoses: { lines: ['Best of seven?!', 'That was just practice!', 'Again, again!'], a4: ['My turn again!', "I'm only FOUR!"], a8: ['That was a warm-up.', 'Best of nine?!'] },
     rpKid: { force: 1, ms: 1500, lines: ['Look at THAT!', 'Again! Again!', "That's going on telly!"] },   // commentary at the end of the instant replay
@@ -866,6 +884,7 @@
       else if (kind === 'shed') { tone('sine', 150, 0, 0.22, 0.9 * vol, { f1: 85 }); noise('bandpass', 220, 8, 0, 0.14, 1.4 * vol); }
       else if (kind === 'post') bell(1900, 0, 0.3, 0.4 * vol);
       else if (kind === 'pool') tone('sine', 300, 0, 0.12, 0.7 * vol, { f1: 750 });
+      else if (kind === 'splash') { noise('bandpass', 2200, 1, 0, 0.35, 0.9 * vol, { fc1: 500 }); tone('sine', 350, 0, 0.12, 0.5 * vol, { f1: 800 }); }
       else { tone('sine', 110, 0, 0.09, 0.7 * vol, { f1: 70 }); noise('lowpass', 700, 0.5, 0, 0.09, 0.6 * vol); }
     },
     whoosh() { noise('bandpass', 300, 1.2, 0, 0.55, 0.7, { fc1: 3500, a: 0.3 }); tone('sine', 90, 0, 0.5, 0.35, { f1: 220, a: 0.2 }); },   // replay in: a rising sweep
@@ -891,6 +910,14 @@
     yap(n) { for (let i = 0; i < n; i++) { const f = 620 * rnd(0.9, 1.1); tone('sawtooth', f, i * 0.17, 0.11, 0.5, { f1: f * 0.5, fc: 1100, q: 2, a: 0.01 }); noise('bandpass', 1500, 2, i * 0.17, 0.06, 0.15); } },   // wuff wuff
     foul() { peep(0, 0.5); peep(0.55, 0.3); },   // handball: one long peep and a short one
     tug() { noise('bandpass', 1400, 2, 0, 0.18, 0.7, { fc1: 500 }); tone('sawtooth', 160, 0, 0.15, 0.25, { f1: 90, fc: 500, q: 1 }); },   // a cloth tug
+    crumble() { noise('lowpass', 1200, 0.7, 0, 0.4, 0.9, { fc1: 180 }); tone('sine', 110, 0, 0.3, 0.5, { f1: 45 }); },   // a sandcastle slumps
+    wash() { for (let i = 0; i < 4; i++) noise('lowpass', 250 + i * 150, 0.6, i * 0.45, 0.6, 0.3, { fc1: 1400, a: 0.25 }); },   // a wave coming up the beach
+    jingle() {   // the ice-cream van: Greensleeves on music-box notes ([Hz, beats])
+      let t = 0;
+      [[440, 1], [523, 2], [587, 1], [659, 1.5], [698, 0.5], [659, 1], [587, 2], [494, 1], [392, 1.5], [440, 0.5], [494, 1], [523, 2], [440, 1], [440, 1.5], [415, 0.5], [440, 1], [494, 2], [415, 1], [330, 2]].forEach(([f, b]) => {
+        tone('triangle', f, t, b * 0.2 + 0.1, 0.32); tone('sine', f * 2, t, b * 0.2, 0.1); t += b * 0.2;
+      });
+    },
     clatter() { tone('sine', 140, 0, 0.07, 0.5, { f1: 90 }); for (let i = 0; i < 7; i++) noise('bandpass', rnd(1800, 5500), 7, rnd(0, 0.22), 0.02, 0.7); },   // a rattle of frame and net
   };
   const S = {};
@@ -1072,7 +1099,7 @@
     if (g.carrier || p.carry || is('notouch')) return;
     g.carrier = p; p.carry = g;
     S.clatter();
-    say(p.team === 'red' ? 'redGrab' : g.owner === 'blue' ? 'kidGrabOwn' : 'kidGrabYours');
+    say(p.team === 'red' ? 'redGrab' : g.owner === 'blue' ? 'kidGrabOwn' : kid.sea ? 'seaGoal' : 'kidGrabYours');
     const pp = p.mesh.position, gp = g.mesh.position;
     g.oa = Math.atan2(gp.x - pp.x, gp.z - pp.z);   // the net keeps the way it faces; it swings round to the front of the player as they set off
   }
@@ -1081,7 +1108,7 @@
     players.forEach(drop);
     dogDrop();
     if (resetGoals) resetEvents();
-    if (resetGoals) goals.forEach(g => { g.mesh.position.set(g.home.x, 0, g.home.z); g.mesh.rotation.y = g.home.rot; });
+    if (resetGoals) goals.forEach(g => { const h = homeSpot(g); g.mesh.position.set(h.x, 0, h.z); g.mesh.rotation.y = g.home.rot; });
     players.forEach(p => {
       const z = TEAMS[p.team].kickoff;
       p.mesh.position.set(0, 0, z); p.v.x = p.v.z = 0; p.target = null; p.kickCd = 0; p.slowT = 0;
@@ -1094,7 +1121,7 @@
     let back = false;   // a net left on the centre spot would score the moment the ball is touched: it goes home
     goals.forEach(g => {
       const gp = g.mesh.position;
-      if (Math.hypot(gp.x, gp.z) < KO_R + 3.5) { gp.set(g.home.x, 0, g.home.z); g.mesh.rotation.y = g.home.rot; back = true; }
+      if (Math.hypot(gp.x, gp.z) < KO_R + 3.5) { const h = homeSpot(g); gp.set(h.x, 0, h.z); g.mesh.rotation.y = g.home.rot; back = true; }
       g.prev = toLocal(g, 0, 0);
     });
     if (back) toast('A goal went back home', 1600);
@@ -1147,8 +1174,9 @@
     for (const o of OBST) {
       const h = overlap(o, pos.x, pos.z, r);
       if (!h) continue;
-      pos.x += h.nx * h.pen; pos.z += h.nz * h.pen;
       const vn = v.x * h.nx + v.z * h.nz;
+      if (o.castle && vn < -5) { crumble(o); continue; }   // ran into a sandcastle: straight through it
+      pos.x += h.nx * h.pen; pos.z += h.nz * h.pen;
       if (vn < 0) { v.x -= vn * h.nx; v.z -= vn * h.nz; }
     }
   }
@@ -1164,7 +1192,8 @@
     const gp = g.mesh.position, pts = goalPts(gp.x, gp.z, g.mesh.rotation.y), m = { x: 0, z: 0 };
     for (let pass = 0; pass < 4; pass++) for (const [px, pz] of pts) for (const o of OBST) {
       const h = overlap(o, px + m.x, pz + m.z, GP_R);
-      if (h) { m.x += h.nx * h.pen; m.z += h.nz * h.pen; }
+      if (h && o.castle) crumble(o);   // a net pushed into a sandcastle just flattens it
+      else if (h) { m.x += h.nx * h.pen; m.z += h.nz * h.pen; }
     }
     gp.x += m.x; gp.z += m.z;
     return m;
@@ -1206,7 +1235,7 @@
       const dx = t.x - pos.x, dz = t.z - pos.z, d = Math.hypot(dx, dz);
       if (d < 0.3 && !t.hold) p.target = null;
       else if (d > 0.05) {
-        const s = Math.min(p.speed * (p.carry ? CARRY_K : 1) * (p.slowT > 0 ? 0.5 : 1), d * 8);   // (a shirt pull halves it)
+        const s = Math.min(p.speed * (p.carry ? CARRY_K : 1) * (p.slowT > 0 ? 0.5 : 1) * V.run * (inWater(pos.x, pos.z) ? 0.5 : 1), d * 8);   // (a shirt pull halves it; sand is slower, wading halves it too)
         wx = dx / d * s; wz = dz / d * s;
       }
     }
@@ -1265,15 +1294,16 @@
     const h = overlap(o, x, z, BALL_R);   // centre inside it: out the side, or over the top of a tall one if that is nearer
     return !low && o.h - y + BALL_R < h.pen ? { nx: 0, ny: 1, nz: 0, pen: o.h - y + BALL_R } : { nx: h.nx, ny: 0, nz: h.nz, pen: h.pen };
   }
-  let wet = false;   // the ball is in the paddling pool
+  let wet = false, swim = false;   // the ball is in the paddling pool or afloat in the sea
   function land() {   // the ball hit the lawn: bounce (a soft thud, scaled by the impact) losing sideways speed, or settle
     const v = -ballV.y;
-    if (v > 1.5) { ballV.y = v * (wet ? 0.1 : REST); ballV.x *= GROUND_F; ballV.z *= GROUND_F; if (v > 2.5) S.thud(v); } else ballV.y = 0;
+    if (v > 1.5) { ballV.y = v * (wet ? 0.1 : V.rest); ballV.x *= V.gF; ballV.z *= V.gF; if (v > 2.5) S.thud(v); } else ballV.y = 0;
   }
   function bounceBall(dt) {   // the ball bounces off garden clutter like it does off the fence
-    const bp = ball.position, pool = OBST[3], was = wet;
-    wet = Math.hypot(bp.x - pool.x, bp.z - pool.z) < pool.r && bp.y - BALL_R < pool.h;   // came down inside the rim: it's in the water
-    if (wet && !was) { splashT = 0; splashM.position.set(bp.x, 0.36, bp.z); S.hit('pool', -ballV.y * 2.5); }
+    const bp = ball.position, pool = V.pool, was = wet;
+    swim = inWater(bp.x, bp.z) && bp.y < BALL_R + 0.6;
+    wet = swim || !!pool && Math.hypot(bp.x - pool.x, bp.z - pool.z) < pool.r && bp.y - BALL_R < pool.h;   // came down inside the rim (or into the sea): it's in the water
+    if (wet && !was) { splashT = 0; splashM.position.set(bp.x, swim ? 0.06 : 0.36, bp.z); S.hit(swim ? 'splash' : 'pool', -ballV.y * 2.5); }
     for (const o of OBST) {
       if (o === pool && wet) {   // the pool's wall holds it in
         const dx = bp.x - o.x, dz = bp.z - o.z, d = Math.hypot(dx, dz), lim = o.r - 0.3;
@@ -1284,7 +1314,8 @@
       if (!h) continue;
       bp.x += h.nx * h.pen; bp.y += h.ny * h.pen; bp.z += h.nz * h.pen;
       const v = bounceOff(h.nx, h.ny, h.nz, BOUNCE, o.x, o.z, dt);
-      if (v > 2.5) S.hit(['shed', 'wood', 'soft', 'pool'][OBST.indexOf(o)], v);
+      if (v > 2.5) S.hit(o.snd, v);
+      if (o.castle && v > 8) { crumble(o); ballV.x *= 0.5; ballV.z *= 0.5; }   // hit hard: it goes, and slows the ball
     }
   }
 
@@ -1330,6 +1361,7 @@
   }
   function step(dt) {
     players.forEach(p => stepPlayer(p, dt));
+    if (V.sea) tideNets(dt);
     if (ko) {   // kick-off or free kick: whoever isn't kicking stays outside the circle round the ball until it is touched (a free kick walks the kid out instead of snapping)
       const q = players[ko.side === 'red' ? 1 : 0], pos = q.mesh.position, dx = pos.x - ko.x, dz = pos.z - ko.z, d = Math.hypot(dx, dz);
       if (d < ko.r) {
@@ -1348,18 +1380,19 @@
       return pushPlayers();
     }
 
-    const bp = ball.position, limX = GW - BALL_R, limZ = GL - BALL_R, air = bp.y > BALL_R + 0.005 || ballV.y > 0;
+    const bp = ball.position, limR = GW - BALL_R, limL = BALL_R - V.west, limZ = GL - BALL_R, air = bp.y > BALL_R + 0.005 || ballV.y > 0;
     if (air) { ballV.y -= G * dt; bp.y += ballV.y * dt; }
+    else if (swim) ballV.x += 6.5 * (0.8 + 0.4 * Math.sin(wavT * 1.3 + bp.z * 0.3)) * dt;   // afloat: the waves push it back up the beach
     if (ballV.x || ballV.z) {
       let nx = bp.x + ballV.x * dt, nz = bp.z + ballV.z * dt;
-      const side = Math.abs(nx) > limX;
+      const side = nx > limR || nx < limL;
       // Over the fence: only a deliberate chip whose bottom is above the top of it as it reaches it (a header or a bounce just rebounds, like a chip inside the cooldown)
-      if ((side || nz < -limZ) && phase === 'play' && fenceCd <= 0 && lastTouch === 'chip' && bp.y - BALL_R > FENCE_H) return startFence(side ? Math.sign(nx) : 0, side ? 0 : -1, nx, nz);
-      if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; if (Math.abs(ballV.x) > 2.5) S.hit('wood', Math.abs(ballV.x)); ballV.x *= -BOUNCE; }
-      if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; if (Math.abs(ballV.z) > 2.5) S.hit('wood', Math.abs(ballV.z)); ballV.z *= -BOUNCE; }
+      if ((side || nz < -limZ) && phase === 'play' && fenceCd <= 0 && lastTouch === 'chip' && bp.y - BALL_R > FENCE_H && V.over(side ? Math.sign(nx) : 0, side ? 0 : -1)) return startFence(side ? Math.sign(nx) : 0, side ? 0 : -1, nx, nz);
+      if (side) { const e = nx > 0 ? BOUNCE : V.westE; nx = nx > 0 ? limR : limL; if (Math.abs(ballV.x) > 2.5) S.hit(V.hitSnd, Math.abs(ballV.x)); ballV.x *= -e; }
+      if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; if (Math.abs(ballV.z) > 2.5) S.hit(V.hitSnd, Math.abs(ballV.z)); ballV.z *= -BOUNCE; }
       roll(nx - bp.x, nz - bp.z);
       bp.x = nx; bp.z = nz;
-      const f = Math.exp(-(air ? AIR_DRAG : wet ? 6 : BALL_DRAG * (is('giant') ? 2 : 1)) * dt);   // a giant ball rolls half as far; the water slows it a lot
+      const f = Math.exp(-(air ? AIR_DRAG : wet ? (swim ? 4.5 : 6) : BALL_DRAG * V.dragK * (is('giant') ? 2 : 1)) * dt);   // a giant ball rolls half as far; sand and water slow it a lot
       ballV.x *= f; ballV.z *= f;
       if (!air && Math.hypot(ballV.x, ballV.z) < STOP) ballV.x = ballV.z = 0;
     }
@@ -1373,7 +1406,7 @@
       if (!touch) p.passBall = false;
     }
     bounceBall(dt);
-    bp.x = clamp(bp.x, -limX, limX); bp.z = clamp(bp.z, -limZ, limZ);
+    bp.x = clamp(bp.x, limL, limR); bp.z = clamp(bp.z, -limZ, limZ);
     ballV.y = clamp(ballV.y, -25, 16);   // a ball squeezed between the players can't be pumped into orbit
     if (bp.y < BALL_R) { bp.y = BALL_R; if (ballV.y < 0) land(); }
     if (!(Math.abs(bp.x + bp.y + bp.z + ballV.x + ballV.y + ballV.z) < 1e4)) { bp.set(0, BALL_R, 0); ballV.x = ballV.y = ballV.z = 0; }   // never let a stray NaN lose the ball
@@ -1385,7 +1418,7 @@
       if (spot) [bp.x, bp.z] = spot;
       bp.y = BALL_R; ballV.x = ballV.y = ballV.z = 0;
       toast('The kid fetched the ball');
-      say(sd(OBST[3], x0, z0) < 3 ? 'fetchedPool' : 'fetched');
+      say(V.pool && sd(V.pool, x0, z0) < 3 ? 'fetchedPool' : 'fetched');
     }
 
     // Goal: the ball crossed the goal line from in front, between the posts, since the last step.
@@ -1421,25 +1454,345 @@
     return q;
   }
 
-  // Hand-made spots {x, z, rot} where a goal's mouth ends up shut against something (the goal is pushed in the way it will face: rot 0 faces -z, PI/2 -x, -PI/2 +x, PI +z)
+  // ---- Venues: the back garden and the beach share the 24 x 46 m play area, the nets, the kid and the events; each brings its own scenery, clutter, ground and boundary.
+  // west: how far the ball may go past the left edge (the sea); hitSnd: the boundary's sound; run / dragK / rest / gF: how the ground slows players and the ball; over: may a chip clear this edge?;
+  // ev: events that use another line (SAY key); tea: Mum's call (or the ice-cream van); cheeky: hand-made hiding spots for a net (see below); tall: what can block the replay camera. ----
   const PI = Math.PI;
-  const CHEEKY = [
-    { x: 4.5, z: -19.5, rot: -PI / 2 },   // mouth to the shed's side wall
-    { x: 8.2, z: -16, rot: 0 },           // mouth to the shed's front wall
-    { x: -8.5, z: -21.9, rot: 0 },        // against the far fence, top left corner
-    { x: -10.9, z: -14, rot: PI / 2 },    // against the left fence
-    { x: -10.9, z: 14.5, rot: PI / 2 },    // against the left fence, below the tree
-    { x: -6.3, z: 8, rot: PI / 2 },       // mouth to the tree trunk
-    { x: 8.9, z: 9, rot: -PI / 2 },       // mouth to the flower bed
-    { x: -4.2, z: -8, rot: PI / 2 },      // mouth to the paddling pool
-    { x: -7.5, z: -4.7, rot: 0 },         // ...or the other side of it
-    { x: 8.5, z: 21.9, rot: PI },         // against the patio wall, bottom right
-  ].filter(fits);
-  // Where a kid drags its own goal (at end s) to get it out of the way of a shot: sideways, or right up against a side fence
+  const VENUES = {
+    garden: {
+      id: 'garden', group: gardenG, obst: GOBST, pool: GOBST[3], tall: [GOBST[0], GOBST[1]], fade: gardenFade,
+      west: GW, westE: BOUNCE, hitSnd: 'wood', run: 1, dragK: 1, rest: REST, gF: GROUND_F, ring: '#ffd23f', sky: '#a9d8f5', ground: '#6a8a45', sun: '#fff0cf',
+      over: () => true, ev: {}, nbOut: -0.3, nbY: 5.2,
+      tea: { label: 'TEA TIME:', toast: "Tea's ready! Next goal wins!", end: 'Tea time! ', at: { x: 0, z: GL + 6, y: 2 }, snd: 'bell' },
+      gy: (x, z) => Math.hypot(x - GOBST[3].x, z - GOBST[3].z) < GOBST[3].r ? 0.36 : Math.abs(x - GOBST[2].x) < GOBST[2].hx && Math.abs(z - GOBST[2].z) < GOBST[2].hz ? 0.42 : 0.03,   // the ground under the ball: the pool's water, the flower bed
+      cheeky: [   // {x, z, rot} where a goal's mouth ends up shut against something (the goal is pushed in the way it will face: rot 0 faces -z, PI/2 -x, -PI/2 +x, PI +z)
+        { x: 4.5, z: -19.5, rot: -PI / 2 },   // mouth to the shed's side wall
+        { x: 8.2, z: -16, rot: 0 },           // mouth to the shed's front wall
+        { x: -8.5, z: -21.9, rot: 0 },        // against the far fence, top left corner
+        { x: -10.9, z: -14, rot: PI / 2 },    // against the left fence
+        { x: -10.9, z: 14.5, rot: PI / 2 },    // against the left fence, below the tree
+        { x: -6.3, z: 8, rot: PI / 2 },       // mouth to the tree trunk
+        { x: 8.9, z: 9, rot: -PI / 2 },       // mouth to the flower bed
+        { x: -4.2, z: -8, rot: PI / 2 },      // mouth to the paddling pool
+        { x: -7.5, z: -4.7, rot: 0 },         // ...or the other side of it
+        { x: 8.5, z: 21.9, rot: PI },         // against the patio wall, bottom right
+      ],
+    },
+  };
+  let V = VENUES.garden, venueId = 'garden', wavT = 0;   // the current venue; the clock the waves run on
+  try { const v = localStorage.getItem('kickabout-venue'); if (v === 'beach') venueId = v; } catch (e) {}
+  const loadObst = () => { OBST.length = 0; OBST.push(...V.obst); };
+  const cheeky = () => V.cheeky.filter(fits).concat(V.sea && shore(0) > -7.2 ? [{ x: clamp(shore(0) - 2.5, -8.5, 0), z: rnd(-14, 14), rot: PI / 2, sea: true }] : []);   // (at the beach: out into the sea, mouth first)
+  // Where a kid drags its own goal (at end s) to get it out of the way of a shot: sideways, or right up against a side fence (not into the sea)
   const dodgeSpots = s => [
     { x: -7.5, z: s * 19.7, rot: PI / 2 }, { x: 7.5, z: s * 19.7, rot: -PI / 2 },
     { x: -10.9, z: s * 19.7, rot: PI / 2 }, { x: 10.9, z: s * 19.7, rot: -PI / 2 },
-  ].filter(fits);
+  ].filter(sp => fits(sp) && !inWater(sp.x, sp.z));
+  // The sea (beach only): the waterline creeps across the pitch during a match (the left edge is the sea) and the waves wash it in and out a little. Wading halves your speed, the ball floats and drifts back to the sand.
+  const TIDE0 = -8.5, TIDE1 = -2, TIDE_T = 170;   // waterline x at kick-off and at the top of the tide; seconds of play to get there
+  const shore = z => TIDE0 + (TIDE1 - TIDE0) * Math.min(1, playT / TIDE_T) + 0.4 * Math.sin(z * 0.33 + wavT * 1.05) + 0.2 * Math.sin(z * 0.9 - wavT * 1.7 + 2) + 0.25 * Math.sin(wavT * 0.9);
+  const inWater = (x, z) => V.sea && x < shore(z);
+  // Where a goal lives at kick-off or when it is tidied: home, or a few metres up the beach if the tide has come up to it
+  const homeSpot = g => ({ x: V.sea ? Math.max(g.home.x, shore(g.home.z) + 3.9) : g.home.x, z: g.home.z });
+  function crumble(o, line) {   // a sandcastle is hit hard (or washed away): it slumps to a mound that is no longer solid
+    const i = OBST.indexOf(o);
+    if (i < 0) return;
+    OBST.splice(i, 1); o.c.t = 0;
+    S.crumble();
+    if (phase === 'play') say('castle', line);
+  }
+  function tideNets(dt) {   // a net standing in the sea (nobody holding it) is pushed up the beach by the waves and twisted a little
+    for (const g of goals) {
+      const gp = g.mesh.position;
+      if (g.carrier || gp.x - 3.6 > shore(gp.z) + 1) continue;
+      const wf = goalPts(gp.x, gp.z, g.mesh.rotation.y).filter(([x, z]) => x < shore(z)).length / GOAL_GRID.length;
+      if (!wf) continue;
+      gp.x += (0.35 + 1.6 * wf) * dt; g.mesh.rotation.y += clamp(wrap(-PI / 2 - g.mesh.rotation.y), -1, 1) * 0.3 * wf * dt;
+      clampGoal(g); pushGoal(g);
+    }
+  }
+
+  // ---- The beach: sand, a sea down the left side (the tide comes in across the pitch), a windbreak down the right, beach huts at the far end, dunes and the ice-cream van at the near end ----
+  function makeBeach() {
+    const grp = new THREE.Group();
+    scene.add(grp);
+    const X0 = -30, X1 = 30, Z0 = -GL - 14, Z1 = GL + 16;   // the sand texture covers this many metres
+    const sandTex = canvasTex(1024, 2048, (g, W, H) => {
+      g.setTransform(W / (X1 - X0), 0, 0, H / (Z1 - Z0), -X0 * W / (X1 - X0), -Z0 * H / (Z1 - Z0));
+      g.fillStyle = '#dcc08a'; g.fillRect(X0, Z0, X1 - X0, Z1 - Z0);
+      for (let i = 0; i < 260; i++) {   // soft blotches, pale and dark
+        const x = rnd(X0, X1), z = rnd(Z0, Z1), r = rnd(1, 3.5), c = Math.random() < 0.5 ? '255,238,190' : '140,100,50', gr = g.createRadialGradient(x, z, 0, x, z, r);
+        gr.addColorStop(0, `rgba(${c},${rnd(0.06, 0.13)})`); gr.addColorStop(1, `rgba(${c},0)`);
+        g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r);
+      }
+      for (let x = X0; x < X1; x += rnd(0.7, 1.5)) {   // ripples the tide left: long wavy lines down the beach, a dark crest and a pale lip
+        const ph = rnd(0, 6), amp = rnd(0.2, 0.5);
+        for (const [dx, col] of [[0, 'rgba(120,86,44,0.22)'], [0.14, 'rgba(255,240,200,0.25)']]) {
+          g.beginPath();
+          for (let z = Z0; z <= Z1; z += 0.8) g.lineTo(x + dx + amp * Math.sin(z * 0.4 + ph) + 0.12 * Math.sin(z * 1.9 + ph * 2), z);
+          g.strokeStyle = col; g.lineWidth = 0.11; g.stroke();
+        }
+      }
+      for (let i = 0; i < 40000; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(90,60,30,0.1)' : 'rgba(255,250,225,0.12)'; g.fillRect(rnd(X0, X1), rnd(Z0, Z1), 0.07, 0.07); }
+      for (let t = 0; t < 5; t++) {   // trails of footprints
+        const a = rnd(0, 6.3), x = rnd(-9, 9), z = rnd(-25, 20);
+        for (let i = 0; i < 14; i++) {
+          const side = i % 2 ? 1 : -1, px = x + Math.cos(a) * i * 0.8 - Math.sin(a) * side * 0.2, pz = z + Math.sin(a) * i * 0.8 + Math.cos(a) * side * 0.2;
+          g.save(); g.translate(px, pz); g.rotate(a); g.scale(0.3, 0.15); g.fillStyle = 'rgba(110,78,40,0.3)'; g.beginPath(); g.arc(0, 0, 1, 0, 6.3); g.fill(); g.restore();
+        }
+      }
+      for (let i = 0; i < 90; i++) { g.fillStyle = Math.random() < 0.6 ? 'rgba(255,246,236,0.85)' : 'rgba(120,120,115,0.6)'; g.beginPath(); g.arc(rnd(X0, X1), rnd(Z0, Z1), rnd(0.05, 0.12), 0, 6.3); g.fill(); }   // shells and pebbles
+    });
+    const sand = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), new THREE.MeshLambertMaterial({ map: sandTex }));
+    sand.rotation.x = -PI / 2; sand.position.z = (Z0 + Z1) / 2; sand.receiveShadow = true;
+    const sandAll = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshLambertMaterial({ color: C('#d4ba82') }));
+    sandAll.rotation.x = -PI / 2; sandAll.position.y = -0.03;
+    grp.add(sand, sandAll);
+
+    // A strip of ground that follows the waterline: columns of x (functions of z) from z = -GL - 12 to GL + 12, rebuilt every frame. uv 'world' scrolls a texture, 'across' runs it from one edge to the other.
+    function strip(mat, cols, y, colors, across) {
+      const N = 52, ZA = -GL - 12, ZB = GL + 12, K = cols.length, pos = new Float32Array((N + 1) * K * 3), uv = new Float32Array((N + 1) * K * 2), idx = [];
+      for (let i = 0; i < N; i++) for (let k = 0; k < K - 1; k++) { const a = i * K + k; idx.push(a, a + K, a + 1, a + 1, a + K, a + K + 1); }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
+      if (colors) { const col = new Float32Array((N + 1) * K * 3); for (let i = 0; i <= N; i++) colors.forEach((c, k) => c.toArray(col, (i * K + k) * 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.update = () => {
+        for (let i = 0; i <= N; i++) {
+          const z = ZA + (ZB - ZA) * i / N;
+          for (let k = 0; k < K; k++) { const x = cols[k](z), o = i * K + k; pos.set([x, y, z], o * 3); uv.set([across ? k / (K - 1) : x / 8, z / (across ? 6 : 8)], o * 2); }
+        }
+        geo.attributes.position.needsUpdate = true; geo.attributes.uv.needsUpdate = true;
+      };
+      grp.add(mesh);
+      return mesh;
+    }
+    const seaTex = canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#eaf6ff'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 40; i++) {   // little wave streaks
+        const x = rnd(0, w), y = rnd(0, h), len = rnd(18, 50);
+        g.strokeStyle = Math.random() < 0.5 ? 'rgba(0,70,140,0.14)' : 'rgba(255,255,255,0.8)'; g.lineWidth = rnd(1, 2.6);
+        g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + len / 2, y - 4, x + len, y); g.stroke();
+      }
+    }, true);
+    const foamTex = canvasTex(128, 64, (g, w, h) => {   // across the strip: clear, a haze, white at the edge, clear again, with lace holes
+      const gr = g.createLinearGradient(0, 0, w, 0);
+      gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.35)'); gr.addColorStop(0.85, 'rgba(255,255,255,0.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'destination-out';
+      for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(0,0,0,${rnd(0.3, 0.8)})`; g.beginPath(); g.arc(rnd(0, w), rnd(0, h), rnd(1, 4), 0, 6.3); g.fill(); }
+    }, true);
+    const sea = strip(new THREE.MeshBasicMaterial({ map: seaTex, vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false }),
+      [() => -140, z => shore(z) - 16, z => shore(z) - 6, z => shore(z) - 0.5], 0.02, ['#1a66b0', '#2688c8', '#3cb0d6', '#7ad8de'].map(C));
+    const wetSand = strip(new THREE.MeshBasicMaterial({ color: C('#8b6a3c'), transparent: true, opacity: 0.26, depthWrite: false }), [z => shore(z) - 0.2, z => shore(z) + 2 + 0.5 * Math.sin(z * 0.5)], 0.015, null, true);
+    const foam = strip(new THREE.MeshBasicMaterial({ map: foamTex, transparent: true, depthWrite: false, opacity: 0.95 }), [z => shore(z) - 1.1, z => shore(z) + 0.35], 0.03, null, true);
+    const ph = o => (wavT * 0.16 + o) % 1;   // a wave front rolls in from 9 m out and melts into the shore
+    const fronts = [0, 0.5].map(o => strip(new THREE.MeshBasicMaterial({ map: foamTex, transparent: true, depthWrite: false, opacity: 0 }),
+      [z => shore(z) - 9 * (1 - ph(o)) - 0.8 + 0.3 * Math.sin(z * 0.7 + wavT), z => shore(z) - 9 * (1 - ph(o)) + 0.5 + 0.3 * Math.sin(z * 0.7 + wavT)], 0.025, null, true));
+    [sea, wetSand, foam, ...fronts].forEach((m, i) => { m.renderOrder = -3 + i * 0.1; });   // under the rings and shadows on the ground
+    const waterRings = [0, 1, 2].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false })); m.rotation.x = -PI / 2; m.visible = false; grp.add(m); return m; });   // splashes round whoever is wading
+
+    // Swimmers' buoys down the edge of the pitch
+    const buoys = new THREE.InstancedMesh(new THREE.SphereGeometry(0.4, 8, 6), new THREE.MeshLambertMaterial(), 12), bm = new THREE.Matrix4();
+    for (let i = 0; i < 12; i++) buoys.setColorAt(i, C(i % 2 ? '#ffffff' : '#e53935'));
+    grp.add(buoys);
+
+    // Windbreak down the right edge: striped canvas on bamboo poles
+    const windTex = canvasTex(128, 32, (g, w, h) => { ['#d83a3a', '#fff6e0', '#2f6fd0', '#fff6e0', '#f2b632', '#fff6e0', '#2fa36b', '#fff6e0'].forEach((c, i) => { g.fillStyle = c; g.fillRect(i * w / 8, 0, w / 8, h); }); }, true);
+    {
+      const L = 2 * GL + 2, t = windTex.clone(), face = new THREE.MeshLambertMaterial({ map: t }), edge = mat('#f3e7c6');
+      t.needsUpdate = true; t.repeat.set(L / 2, 1);
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.1, FENCE_H, L), [face, face, edge, edge, edge, edge]);
+      w.position.set(GW + 0.1, FENCE_H / 2 + 0.1, 0.8); w.castShadow = w.receiveShadow = true; grp.add(w);
+      const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.08, FENCE_H + 0.6, 6), mat('#b98b4a'), 17);
+      for (let i = 0; i < 17; i++) poles.setMatrixAt(i, bm.makeTranslation(GW + 0.1, (FENCE_H + 0.6) / 2, -GL - 0.2 + i * 3));
+      poles.castShadow = true; grp.add(poles);
+    }
+    // Towels along the windbreak (flat: just to look at)
+    const towelTex = canvasTex(64, 64, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#b8b8b8' : '#ffffff'; g.fillRect(0, i * h / 8, w, h / 8); } }, true);
+    [[9.9, -14, 0.25, '#ff7a59'], [10.4, -6, -0.15, '#2fa5c9'], [9.6, 1.5, 0.1, '#f2c14e'], [8.2, 7.2, 0.5, '#e86a9a'], [10.2, 20, 0.3, '#4caf70']].forEach(([x, z, r, col]) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.2), new THREE.MeshLambertMaterial({ map: towelTex, color: C(col) }));
+      m.rotation.set(-PI / 2, 0, r); m.position.set(x, 0.012, z); m.receiveShadow = true; grp.add(m);
+    });
+
+    const obst = [], castles = [];
+    let umbrella;
+    // Striped umbrella: the pole is solid, the canopy thins out when somebody is under it
+    const canopyMat = new THREE.MeshLambertMaterial({ map: canvasTex(96, 8, (g, w, h) => { for (let i = 0; i < 12; i++) { g.fillStyle = i % 2 ? '#ffffff' : '#e53935'; g.fillRect(i * w / 12, 0, w / 12, h); } }), side: THREE.DoubleSide, transparent: true });
+    {
+      const o = { x: 7.5, z: 6, r: 0.4, h: Infinity, snd: 'wood' }, u = new THREE.Group();
+      u.position.set(o.x, 0, o.z);
+      piece(u, cyl8(0.1, 0.12, 3.6), '#f4f1e8', 0, 1.8, 0);
+      const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 2.8, 0.95, 12), canopyMat);
+      canopy.position.y = 3.7; canopy.castShadow = true; u.add(canopy);
+      piece(u, ball8(0.12), '#f4f1e8', 0, 4.2, 0);
+      grp.add(u); obst.push(o);
+      umbrella = { mat: canopyMat, base: 1, low: 0.25, x: o.x, z: o.z, r: 3.7 };
+    }
+    // A beach bag and cool box piled up along the windbreak (low: the ball flies over)
+    {
+      const o = { x: 11, z: 14, hx: 1, hz: 1.3, h: 0.55, snd: 'soft' }, b = new THREE.Group();
+      b.position.set(o.x, 0, o.z);
+      piece(b, new THREE.BoxGeometry(1.8, 0.5, 2.3), '#ff7a59', 0, 0.25, 0);
+      piece(b, new THREE.BoxGeometry(1.8, 0.1, 1.2), '#f4f1e8', 0, 0.55, -0.4);
+      piece(b, new THREE.TorusGeometry(0.5, 0.05, 6, 12, PI), '#8a4a2a', 0, 0.5, 0.5).rotation.x = -0.3;
+      grp.add(b); obst.push(o);
+    }
+    // Bucket and spade
+    {
+      const o = { x: 3.5, z: 9.5, r: 0.55, h: 0.5, snd: 'shed' }, b = new THREE.Group();
+      b.position.set(o.x, 0, o.z);
+      piece(b, new THREE.CylinderGeometry(0.55, 0.4, 0.62, 12), '#2fa5e0', 0, 0.31, 0);
+      piece(b, new THREE.TorusGeometry(0.5, 0.05, 6, 16), '#ffd23f', 0, 0.62, 0).rotation.x = PI / 2;
+      piece(b, cyl8(0.05, 0.05, 1.1), '#e53935', 1.1, 0.55, 0.2).rotation.set(0.1, 0, 0.5);
+      piece(b, new THREE.BoxGeometry(0.4, 0.05, 0.45), '#e53935', 1.37, 0.12, 0.2);
+      grp.add(b); obst.push(o);
+    }
+    // Sandcastles: solid, until something hits one hard (or the sea gets it): then it slumps to a flat mound
+    function castle(x, z, R) {
+      const H = R * 1.45, g = new THREE.Group(), sandC = '#d8b676', dark = '#c4a05a', o = { x, z, r: R, h: 1.5, snd: 'soft', castle: true, c: { t: -1, g } };
+      g.position.set(x, 0, z);
+      piece(g, cyl8(R * 0.95, R, H * 0.4), sandC, 0, H * 0.2, 0);
+      piece(g, cyl8(R * 0.5, R * 0.58, H * 0.8), sandC, 0, H * 0.7, 0);
+      piece(g, new THREE.ConeGeometry(R * 0.55, H * 0.3, 8), dark, 0, H * 1.25, 0);
+      for (let i = 0; i < 4; i++) {
+        const a = i * PI / 2 + PI / 4, tx = Math.cos(a) * R * 0.68, tz = Math.sin(a) * R * 0.68;
+        piece(g, cyl8(R * 0.2, R * 0.25, H * 0.6), sandC, tx, H * 0.5, tz);
+        piece(g, new THREE.ConeGeometry(R * 0.26, H * 0.25, 8), dark, tx, H * 0.92, tz);
+      }
+      piece(g, cyl8(0.03, 0.03, 0.8), '#f4f1e8', 0, H * 1.4 + 0.4, 0);
+      piece(g, new THREE.BoxGeometry(0.45, 0.25, 0.03), '#e53935', 0.22, H * 1.4 + 0.65, 0);
+      grp.add(g); castles.push(o); obst.push(o);
+    }
+    castle(-5, -9, 1.5); castle(5.5, -2.5, 1.2); castle(-2.6, 12.5, 1);
+
+    // Beach huts along the far end
+    ['#f4b6c2', '#a8d8ea', '#fff0a8', '#b5e2b0', '#f7c59f', '#c9b6e8'].forEach((col, i) => {
+      const x = -10 + i * 4, h = new THREE.Group();
+      h.position.set(x, 0, -GL - 1.7);
+      piece(h, new THREE.BoxGeometry(3.7, 2.6, 2.2), col, 0, 1.3, 0).receiveShadow = true;
+      piece(h, new THREE.ConeGeometry(2.9, 1.3, 4), i % 2 ? '#e53935' : '#2f6fd0', 0, 3.25, 0).rotation.y = PI / 4;
+      piece(h, new THREE.BoxGeometry(1, 1.9, 0.08), '#fffaf0', 0, 0.95, 1.14);
+      piece(h, new THREE.BoxGeometry(0.7, 0.7, 0.08), '#8fd0e8', 1.2, 1.7, 1.14);
+      grp.add(h);
+    });
+    // Dunes with marram grass at the near end, and the ice-cream van that arrives at "tea time"
+    [[-9, 5], [-2, 6.4], [5, 5.4], [11, 6]].forEach(([x, w]) => {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8, 0, 2 * PI, 0, PI / 2), new THREE.MeshLambertMaterial({ color: C('#e0c68c') }));
+      d.scale.set(w, 1.4, 2.6); d.position.set(x, -0.1, GL + 3.1); d.receiveShadow = true; grp.add(d);
+      for (let i = 0; i < 9; i++) {   // tufts sit on the ellipsoid
+        const dx = rnd(-w * 0.7, w * 0.7), dz = rnd(-1.2, 0.4);
+        piece(grp, new THREE.ConeGeometry(0.1, rnd(0.7, 1.3), 4), '#8aa84f', x + dx, 1.4 * Math.sqrt(Math.max(0, 1 - (dx / w) ** 2 - (dz / 2.6) ** 2)) - 0.1 + 0.3, GL + 3.1 + dz).rotation.set(rnd(-0.3, 0.3), 0, rnd(-0.3, 0.3));
+      }
+    });
+    const van = new THREE.Group();
+    {
+      piece(van, new THREE.BoxGeometry(5.6, 2.5, 3), '#fff4e0', 0.4, 1.9, 0);
+      piece(van, new THREE.BoxGeometry(2, 1.7, 3), '#f4a6c0', -3.2, 1.45, 0);
+      piece(van, new THREE.BoxGeometry(0.1, 0.9, 2.6), '#8fd0e8', -4.2, 1.9, 0);
+      piece(van, new THREE.BoxGeometry(5.6, 0.5, 3.04), '#f4a6c0', 0.4, 1.0, 0);
+      piece(van, new THREE.BoxGeometry(2.6, 1.1, 0.1), '#2a2a33', 0.4, 2.3, 1.52);
+      piece(van, new THREE.BoxGeometry(3, 0.12, 0.8), '#e53935', 0.4, 2.95, 1.9).rotation.x = 0.35;
+      [-3.2, 2.4].forEach(x => [1.5, -1.5].forEach(z => piece(van, new THREE.CylinderGeometry(0.62, 0.62, 0.4, 12), '#2a2a33', x, 0.62, z).rotation.x = PI / 2));
+      piece(van, new THREE.ConeGeometry(0.7, 1.6, 10), '#e8c27a', 0.4, 3.95, 0).rotation.x = PI;
+      piece(van, ball8(0.62), '#f4a6c0', 0.4, 5.0, 0);
+      piece(van, ball8(0.15), '#e53935', 0.4, 5.55, 0);
+      van.position.set(30, 0, GL + 7.8); van.visible = false; grp.add(van);
+    }
+    // Crab, scuttling along the waterline
+    const crab = new THREE.Group();
+    {
+      const red = '#e0452f';
+      piece(crab, ball8(0.5), red, 0, 0.3, 0, 1.1, 0.5, 0.8);
+      [1, -1].forEach(s => {
+        piece(crab, cyl8(0.04, 0.04, 0.3), red, s * 0.25, 0.7, 0.3);
+        piece(crab, ball8(0.1), '#ffffff', s * 0.25, 0.87, 0.3);
+        piece(crab, ball8(0.28), red, s * 0.75, 0.5, 0.55, 1, 0.6, 1.4);
+        for (let i = 0; i < 3; i++) piece(crab, cyl8(0.03, 0.03, 0.5), red, s * 0.6, 0.18, -0.2 + i * 0.22).rotation.z = s * 1.0;
+      });
+      crab.scale.setScalar(1.5); grp.add(crab);
+    }
+    // The man in the deckchair behind the windbreak (pops up when a chip goes over it)
+    const deck = new THREE.Group();
+    {
+      const st = windTex.clone(), stripeMat = new THREE.MeshLambertMaterial({ map: st });
+      st.needsUpdate = true;
+      piece(deck, new THREE.BoxGeometry(1.5, 0.1, 1.5), '#fff', 0, 0.8, 0.2).material = stripeMat;
+      piece(deck, new THREE.BoxGeometry(1.5, 0.1, 2), '#fff', 0, 1.45, -0.7).rotation.x = 0.95;
+      deck.children[1].material = stripeMat;
+      [-0.7, 0.7].forEach(x => { piece(deck, cyl8(0.06, 0.06, 1.4), '#a0703a', x, 0.45, 0.9).rotation.x = -0.3; piece(deck, cyl8(0.06, 0.06, 1.6), '#a0703a', x, 0.7, -0.5).rotation.x = 0.7; });
+      piece(deck, ball8(0.62), '#ff8a65', 0, 1.65, -0.3, 1, 1.1, 0.9);
+      piece(deck, ball8(0.38), '#e0a888', 0, 2.55, -0.15);
+      piece(deck, cyl8(0.62, 0.62, 0.06), '#f4ecd0', 0, 2.82, -0.1);
+      piece(deck, cyl8(0.3, 0.34, 0.3), '#f4ecd0', 0, 2.97, -0.1);
+      piece(deck, new THREE.BoxGeometry(0.62, 0.11, 0.08), '#111', 0, 2.6, 0.2);
+      piece(deck, new THREE.BoxGeometry(0.3, 0.07, 0.07), '#7a3a2a', 0, 2.4, 0.22);
+      [1, -1].forEach(s => {
+        piece(deck, cyl8(0.17, 0.15, 1.2), '#e0a888', s * 0.3, 1.2, 0.95).rotation.x = PI / 2 - 0.2;
+        piece(deck, cyl8(0.13, 0.12, 0.9), '#e0a888', s * 0.62, 1.8, 0.35).rotation.x = -PI / 2.6;
+      });
+      piece(deck, new THREE.BoxGeometry(0.6, 0.2, 0.45), '#e8c27a', 0, 1.9, 0.75);
+      piece(deck, new THREE.BoxGeometry(0.56, 0.06, 0.41), '#6fbf5a', 0, 1.97, 0.75);
+      deck.scale.setScalar(1.5);
+      deck.visible = false; nb.add(deck);
+    }
+
+    const fade = [umbrella];
+    return {
+      id: 'beach', group: grp, obst, sea: true, tall: [obst[0]], fade, deck,
+      west: GW + 6, westE: 0.2, hitSnd: 'soft', run: 0.93, dragK: 1.4, rest: 0.35, gF: 0.45, ring: '#ff3d7f', sky: '#9fdcf5', ground: '#e0cb98', sun: '#fff4dc',
+      over: ox => ox > 0, ev: { neighbour: 'deckman', mum: 'iceCream', fetchedPool: 'fetched' }, nbOut: 0.5, nbY: 4.6,
+      tea: { label: 'ICE CREAMS:', toast: 'Ice creams! Next goal wins!', end: 'Ice cream time! ', at: { x: 5.4, z: GL + 7.8, y: 6.2 }, snd: 'jingle' },
+      gy: () => 0.03,
+      cheeky: [
+        { x: 9, z: 6, rot: PI / 2 },         // mouth to the umbrella pole
+        { x: 8.9, z: 14, rot: -PI / 2 },     // mouth to the beach bag
+        { x: 10.9, z: -14, rot: -PI / 2 },   // against the windbreak
+        { x: -4.5, z: -21.9, rot: 0 },       // against the beach huts
+        { x: 8.5, z: 21.9, rot: PI },        // against the dune, bottom right
+        { x: 5.2, z: 9.5, rot: PI / 2 },     // mouth to the bucket
+      ],
+      reset() { castles.forEach(o => { o.c.t = -1; o.c.g.scale.set(1, 1, 1); }); },   // rebuild the sandcastles
+      tick(dt) {
+        [sea, wetSand, foam].forEach(m => m.update());
+        fronts.forEach((m, i) => { m.update(); m.material.opacity = 0.6 * Math.sin(PI * ph(i / 2)); });
+        sea.material.map.offset.set(wavT * 0.02, wavT * 0.012);
+        for (let i = 0; i < 12; i++) buoys.setMatrixAt(i, bm.makeTranslation(-GW - 0.1, 0.1 + 0.1 * Math.sin(wavT * 1.6 + i), -GL + 2 + i * 3.9));
+        buoys.instanceMatrix.needsUpdate = true;
+        [players[0].mesh, players[1].mesh, dog.mesh].forEach((m, i) => {
+          const p = m.position, on = m.visible && inWater(p.x, p.z), r = waterRings[i], u = (wavT * 0.9 + i / 3) % 1;
+          r.visible = on;
+          if (on) { r.position.set(p.x, 0.05, p.z); r.scale.setScalar(1.3 + 1.6 * u); r.material.opacity = 0.55 * (1 - u); }
+        });
+        castles.forEach(o => {   // slumping, and washed away by the tide
+          const c = o.c;
+          if (c.t >= 0 && c.t < 0.4) { c.t += dt; const u = Math.min(1, c.t / 0.35); c.g.scale.set(1 + 0.4 * u, 1 - 0.85 * u, 1 + 0.4 * u); }
+          else if (c.t < 0 && phase === 'play' && inWater(o.x - o.r * 0.6, o.z)) crumble(o, 'The sea ate my castle!');
+        });
+        const cz = -4 + 15 * Math.sin(wavT * 0.22), cx = shore(cz) + 1.3;
+        crab.position.set(cx, 0, cz); crab.rotation.y = Math.cos(wavT * 0.22) > 0 ? PI / 2 : -PI / 2; crab.position.y = 0.05 * Math.abs(Math.sin(wavT * 14));
+        van.visible = vanT > 0; van.position.x = lerp(30, 5.4, ease(clamp(vanT / 2.5, 0, 1)));
+      },
+    };
+  }
+
+  function setVenue(id) {
+    V = VENUES[id] || (VENUES[id] = makeBeach());
+    venueId = id;
+    Object.values(VENUES).forEach(v => { v.group.visible = v === V; });
+    loadObst();
+    scene.background.set(V.sky); hemi.groundColor.set(V.ground); sun.color.set(V.sun); ring.material.color.set(V.ring);
+    nbMan.visible = id === 'garden';
+    if (VENUES.beach) VENUES.beach.deck.visible = id === 'beach';
+  }
+  // A canopy (the tree's, the umbrella's) thins out while a player or the ball is under it
+  function fadeCanopies(dt) {
+    for (const f of V.fade) {
+      const under = [ball, players[0].mesh, players[1].mesh].some(m => Math.hypot(m.position.x - f.x, m.position.z - f.z) < f.r);
+      f.mat.opacity += ((under ? f.low : f.base) - f.mat.opacity) * (1 - Math.exp(-9 * dt));
+    }
+  }
 
   // ---- The kid (Blue): a few states with timers. It only sees the ball as it was a moment ago, dithers, and misses sometimes ----
   // attack: chase the ball, dribble at Red's goal, shoot when the mouth is open.
@@ -1447,7 +1800,7 @@
   function makeKid(p, other) {
     const me = p.team, s = me === 'blue' ? -1 : 1;      // s: sign of z at the kid's own end
     const own = goals.find(g => g.owner === me), opp = goals.find(g => g.owner !== me);
-    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45), cheat: rnd(8, 16) }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0, cheat: null, held: false, tryT: -9, outAt: 0 };
+    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45), cheat: rnd(8, 16), tide: 4 }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0, cheat: null, held: false, tryT: -9, outAt: 0 };
     // Heads for a spot, steering round the clutter. Carrying a goal it goes straight in the last stretch: the spot may be hard against something on purpose
     const to = (x, z) => {
       const pp = p.mesh.position, rad = p.carry ? 2.6 : PLAYER_R + 0.3, t = p.carry ? { x, z } : fixTarget(x, z, rad);
@@ -1554,14 +1907,14 @@
 
     function startHaul(g, legs, chase) { Object.assign(k, { state: 'haul', t: 0, g, legs, chase: !!chase, had: false, legT: 0 }); }
     // Put a goal back where it belongs, finishing with a push toward the pitch so the mouth faces out
-    const tidy = g => startHaul(g, [{ x: g.home.x, z: g.home.z }, { x: g.home.x, z: g.home.z - Math.sign(g.home.z) * 5 }]);
+    const tidy = g => { const h = homeSpot(g); startHaul(g, [{ x: h.x, z: h.z }, { x: h.x, z: h.z - Math.sign(g.home.z) * 5 }]); };
     // Haul a goal to a parking spot: swing in from behind so the mouth ends up facing the way it was pushed
     const park = (g, sp) => {
       const f = { x: -Math.sin(sp.rot), z: -Math.cos(sp.rot) };
       startHaul(g, [{ x: sp.x - f.x * 6, z: sp.z - f.z * 6 }, { x: sp.x, z: sp.z, f }]);
     };
     function endHaul(dizzy) {
-      drop(p);
+      drop(p); k.sea = false;
       k.state = 'attack'; k.had = false;
       k.pause = (dizzy ? rnd(0.6, 1) : rnd(0.2, 0.6)) * K.react;
     }
@@ -1628,6 +1981,13 @@
           return;
         }
       }
+      if (V.sea && !own.carrier && k.cd.tide <= 0 && shore(og.z) > og.x - 4.4 && dm > 7) {   // the sea is at its net: haul it up the beach
+        k.cd.tide = rnd(7, 11);
+        const x = clamp(Math.max(TIDE1 + 5.2, og.x + 1), 0, 7.6);
+        say('moveNets');
+        park(own, { x, z: own.home.z, rot: own.home.rot });
+        return;
+      }
       if (blocked(own) && !own.carrier && k.cd.tidy <= 0 && dm > 9 && Math.random() < 0.5) {
         tidy(own);
         k.cd.tidy = 8;
@@ -1643,7 +2003,7 @@
         k.cd.cheek = rnd(18, 30) * (sulk ? 0.6 : 1) / K.cheek; k.cd.fix = rnd(10, 15);
         const still = Math.hypot(ballV.x, ballV.z) < 3 && Math.hypot(bp.x - opp.mesh.position.x, bp.z - opp.mesh.position.z) < 16;
         if (still && Math.random() < 0.4) startHaul(opp, [{ x: bp.x, z: bp.z }], true);      // shove their goal over the ball
-        else park(opp, CHEEKY[Math.floor(Math.random() * CHEEKY.length)]);      // hide it somewhere awkward
+        else { const spots = cheeky(), sp = spots[Math.floor(Math.random() * spots.length)]; k.sea = !!sp.sea; park(opp, sp); }      // hide it somewhere awkward (or out in the sea)
       }
     }
 
@@ -1748,10 +2108,10 @@
   }
   const dog = { rig: makeDog(), v: { x: 0, z: 0 }, target: null, speed: DOG_RUN, state: 'gone', has: false, cd: 0, t: 0, life: 0, h: 0, jam: 0, wp: null, path: [], wpT: 0, spot: null, rt: 0, lying: false, hop: 0, ph: 0, amp: 0, flip: 0, tm: 0 };
   dog.mesh = dog.rig.root; dog.mesh.visible = false; scene.add(dog.mesh);
-  let dogT = 60, playT = 0, fenceCd = 0, teaOn = false, teaEnd = false, fence = null;   // next-dog countdown; seconds of play; fence cooldown; Mum has called; the match ended on her call; the fence stoppage
+  let dogT = 60, playT = 0, tideMsg = 0, vanT = 0, fenceCd = 0, teaOn = false, teaEnd = false, fence = null;   // next-dog countdown; seconds of play; fence cooldown; Mum has called; the match ended on her call; the fence stoppage
 
   // The grumpy neighbour: head, shoulders and a flat cap, who pops up behind the fence
-  const nb = (() => {
+  const nbMan = (() => {
     const g = new THREE.Group(), skin = '#d9a27c', grey = '#8d8d86';
     piece(g, new THREE.BoxGeometry(1.9, 0.8, 0.9), '#7c8f6a', 0, 1.45, 0);
     piece(g, cyl8(0.2, 0.2, 0.3), skin, 0, 1.95, 0);
@@ -1768,14 +2128,16 @@
     piece(g, ball8(0.13), '#c98c68', 0, 2.34, 0.55);
     piece(g, new THREE.BoxGeometry(0.42, 0.12, 0.12), grey, 0, 2.17, 0.5);
     piece(g, new THREE.BoxGeometry(0.26, 0.06, 0.06), '#3a2418', 0, 2.0, 0.5);
-    g.scale.setScalar(1.9); g.visible = false; scene.add(g);   // big, so he reads from the high camera
+    g.scale.setScalar(1.9);   // big, so he reads from the high camera
     return g;
   })();
+  const nb = new THREE.Group();   // whoever hands the ball back: the neighbour, or at the beach the man in the deckchair
+  nb.add(nbMan); nb.visible = false; scene.add(nb);
 
   // Somewhere sunny and out of the way (not in a goal mouth, not on the ball) for a lie-down
   function restSpot() {
     const bp = ball.position;
-    const ok = Array.from({ length: 40 }, () => [rnd(-9, 9), rnd(-16, 16)]).filter(([x, z]) => clear(x, z) > 3 && Math.hypot(x - bp.x, z - bp.z) > 4 && goals.every(g => Math.hypot(g.mesh.position.x - x, g.mesh.position.z - z) > 6.5));
+    const ok = Array.from({ length: 40 }, () => [rnd(-9, 9), rnd(-16, 16)]).filter(([x, z]) => clear(x, z) > 3 && !inWater(x - 3, z) && Math.hypot(x - bp.x, z - bp.z) > 4 && goals.every(g => Math.hypot(g.mesh.position.x - x, g.mesh.position.z - z) > 6.5));
     const [x, z] = ok.length ? pick(ok) : [0, 0];
     return { x, z };
   }
@@ -1783,7 +2145,7 @@
   function openLawn(x0, z0, r1 = 1) {
     for (let r = r1; r < 30; r++) {
       const spots = Array.from({ length: 16 }, (_, i) => [x0 + Math.cos(i * 0.3927) * r, z0 + Math.sin(i * 0.3927) * r])
-        .filter(([x, z]) => clear(x, z) > BALL_R + 2.2 && goals.every(g => Math.hypot(g.mesh.position.x - x, g.mesh.position.z - z) > 4.5));
+        .filter(([x, z]) => clear(x, z) > BALL_R + 2.2 && !inWater(x - 3, z) && goals.every(g => Math.hypot(g.mesh.position.x - x, g.mesh.position.z - z) > 4.5));
       if (spots.length) return pick(spots);
     }
     return null;
@@ -1878,7 +2240,7 @@
     let wx = 0, wz = 0;
     if (t) {
       const dx = t.x - pos.x, dz = t.z - pos.z, dd = Math.hypot(dx, dz);
-      if (dd > 0.05) { const s = Math.min(d.speed, dd * 6); wx = dx / dd * s; wz = dz / dd * s; }
+      if (dd > 0.05) { const s = Math.min(d.speed * (inWater(pos.x, pos.z) ? 0.7 : 1), dd * 6); wx = dx / dd * s; wz = dz / dd * s; }
     }
     const ax = wx - v.x, az = wz - v.z, am = Math.hypot(ax, az), a = 50 * dt;
     if (am <= a) { v.x = wx; v.z = wz; } else { v.x += ax / am * a; v.z += az / am * a; }
@@ -1922,8 +2284,7 @@
 
   // Over the fence: a chip that reaches the side or far fence above the top of it (see step) is gone. Play stops for about 2 s (the players can still move): the ball arcs away,
   // the neighbour pops up behind the fence, grumbles, and lobs it back onto open lawn near where it went out. The score bar fades so he and his bubble are in the clear.
-  const NB_OUT = -0.3;   // where the neighbour stands relative to the fence line: a touch inside, so a side-fence neighbour isn't cut off by the screen edge
-  function startFence(ox, oz, nx, nz) {
+    function startFence(ox, oz, nx, nz) {
     const x0 = ox ? ox * GW : clamp(nx, -4, 3), z0 = ox ? clamp(nz, -GL + 3, GL - 6) : -GL;
     const land = openLawn(x0 - ox * 3, z0 - oz * 3, 1) || [0, 0];
     fence = { t: 0, ox, oz, x0, z0, y0: ball.position.y, land: { x: land[0], z: land[1] }, said: false, lobbed: false, sx: 0, sz: 0 };
@@ -1931,8 +2292,8 @@
     document.body.classList.add('fencing');
     dog.v.x = dog.v.z = 0; dog.target = null;
     ballV.x = ballV.y = ballV.z = 0; shotChk = 0;
-    nb.position.set(x0 + ox * NB_OUT, -3.4, z0 + oz * NB_OUT); nb.rotation.y = Math.atan2(-ox, -oz);
-    S.hit('wood', 30);
+    nb.position.set(x0 + ox * V.nbOut, -3.4, z0 + oz * V.nbOut);   // (the neighbour stands a touch inside the fence line, so he isn't cut off by the screen edge) nb.rotation.y = Math.atan2(-ox, -oz);
+    S.hit(V.hitSnd, 30);
     say('overFence');
   }
   function fenceStep(dt) {
@@ -1946,7 +2307,7 @@
       nb.visible = true;
       const up = ease(clamp((t - 0.6) / 0.25, 0, 1)) * (1 - ease(clamp((t - 1.55) / 0.3, 0, 1)));
       nb.position.y = lerp(-3.4, 0.2, up);
-      if (!f.said && t >= 0.8) { f.said = true; say('neighbour', undefined, { x: nb.position.x, z: nb.position.z, y: 5.2 }); }
+      if (!f.said && t >= 0.8) { f.said = true; say('neighbour', undefined, { x: nb.position.x, z: nb.position.z, y: V.nbY }); }
       if (t >= 1.25) {         // the lob back
         if (!f.lobbed) { f.lobbed = true; f.sx = nb.position.x - ox * 0.4; f.sz = nb.position.z - oz * 0.4; ball.visible = true; }
         const u = Math.min(1, (t - 1.25) / 0.7);
@@ -1971,20 +2332,21 @@
     if (!is('nextwins')) {
       if (rule.id) endRule(false);
       rule.id = 'tea'; rule.t = rule.dur = 0;
-      ruleLabelEl.textContent = 'TEA TIME:'; ruleTextEl.textContent = 'Next goal wins!';
+      ruleLabelEl.textContent = V.tea.label; ruleTextEl.textContent = 'Next goal wins!';
       ruleFill.parentNode.style.display = 'none';
       ruleEl.hidden = false;
     }
-    toast("Tea's ready! Next goal wins!");
-    S.bell();
-    say('mum', undefined, { x: 0, z: GL + 6, y: 2 });
+    toast(V.tea.toast);
+    S[V.tea.snd]();
+    say('mum', undefined, V.tea.at);
   }
 
   function resetEvents() {
     dogDrop();
     Object.assign(dog, { state: 'gone', lying: false, target: null }); dog.v.x = dog.v.z = 0; dog.mesh.visible = false;
     fence = null; nb.visible = false; ball.visible = true; ball.position.y = BALL_R; ballV.y = 0; document.body.classList.remove('fencing');
-    teaOn = teaEnd = false; playT = 0; fenceCd = 0;
+    teaOn = teaEnd = false; playT = 0; fenceCd = 0; tideMsg = 0; vanT = 0;
+    if (V.reset) { V.reset(); loadObst(); }
   }
 
   // ---- Game flow ----
@@ -2003,10 +2365,10 @@
   const pick = a => a[Math.floor(Math.random() * a.length)];
 
   function say(ev, line, at) {
-    const e = SAY[ev];
+    const e = SAY[V.ev[ev] || ev];   // (some events have a venue's own version)
     if (phase === 'overlay' || (!e.force && (T < sayCd || Math.random() > e.p))) return;
-    const m = e[mood()], mix = m && Math.random() < 0.6, x = e['a' + age];   // a few lines are only for the 4 or 8-year-old
-    bubbleIn.textContent = line || pick(x && Math.random() < 0.4 ? x : mix ? m : e.lines);
+    const m = e[mood()], mix = m && Math.random() < 0.6, x = e['a' + age], vl = e[V.id];   // a few lines are only for the 4 or 8-year-old, or for one venue
+    bubbleIn.textContent = line || pick(vl && Math.random() < 0.45 ? vl : x && Math.random() < 0.4 ? x : mix ? m : e.lines);
     S.babble(bubbleIn.textContent, ev === 'neighbour' ? 'nb' : ev === 'mum' ? 'mum' : 'kid', e.ms > 2000 ? 0.6 : 0);   // long bubbles are rule or tea calls: let the chime / bell go first
     if (mix && mood() === 'sulk' && phase === 'play' && !players[1].carry) pose(players[1], 'stamp', 1.2);   // a sulky line: stamp about briefly
     bubbleEl.hidden = false;
@@ -2067,6 +2429,12 @@
     }
     if ((idleT -= dt) <= 0) { idleT = mood() === 'cocky' ? rnd(9, 14) : rnd(15, 24); say('idle'); }
     if (shotChk > 0 && (shotChk -= dt) <= 0) say('miss');
+    if (V.sea) {   // the tide: three announcements as it creeps up the pitch, and the sound of the waves
+      if (tideMsg < 1 && playT > TIDE_T * 0.1) { tideMsg = 1; toast("The tide's coming in!"); say('tide'); }
+      else if (tideMsg < 2 && playT > TIDE_T * 0.5) { tideMsg = 2; toast("The sea's getting closer!"); }
+      else if (tideMsg < 3 && shore(0) > -4.4) { tideMsg = 3; kid.cd.tide = 0; toast('Move the nets!'); say('moveNets'); }
+      if (gate('wash', 5500)) S.wash();
+    }
   }
 
   function showScore() { scoreEl.textContent = `Red ${score.red} – ${score.blue} Blue`; }
@@ -2080,8 +2448,16 @@
     endRule(false);
     document.getElementById('ovTitle').textContent = title;
     document.getElementById('ovText').innerHTML = html;
-    const head = document.createElement('h2'), hint = document.createElement('p');
+    const head = document.createElement('h2'), hint = document.createElement('p'), where = document.createElement('div');
     head.textContent = 'How old is the kid?'; hint.textContent = 'Tap an age to kick off';
+    where.className = 'venues'; where.innerHTML = '<p>Where are we playing?</p>';
+    const chips = [['garden', 'Back garden'], ['beach', 'The beach']].map(([id, name]) => {
+      const c = document.createElement('button');
+      c.type = 'button'; c.className = 'venue' + (id === venueId ? ' on' : ''); c.textContent = name; c.setAttribute('aria-pressed', id === venueId);
+      c.addEventListener('click', () => { if (id === venueId) return; chips.forEach(o => { o.classList.toggle('on', o === c); o.setAttribute('aria-pressed', o === c); }); setVenue(id); remember(); kickOff(true); });
+      where.appendChild(c);
+      return c;
+    });
     const btns = Object.keys(AGES).map(a => {
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'age' + (+a === age ? ' on' : '');
@@ -2089,7 +2465,7 @@
       btn.addEventListener('click', () => { ov.hidden = true; setAge(+a); remember(); fn(); });
       return btn;
     });
-    document.getElementById('ovButtons').replaceChildren(head, hint, ...btns);
+    document.getElementById('ovButtons').replaceChildren(where, head, hint, ...btns);
     ov.hidden = false;
     btns.find(b => b.classList.contains('on')).focus();
   }
@@ -2126,8 +2502,7 @@
     kickOff(true);
     overlay('Kickabout', `<p class="lead">You're <b>RED</b> at the bottom. Score in the <b class="bl">BLUE</b> net at the top.</p><ul>
       <li><b>Hold</b> to run. <b>Tap</b> to kick. <b>Flick</b> to chip.</li>
-      <li>Next to a net? <b>Grab</b> it and push it about.</li>
-      <li>First to ${WIN}. The kid makes up rules...</li></ul>`, begin);
+      <li><b>Grab</b> a net to push it about. First to ${WIN}. The kid makes up rules...</li></ul>`, begin);
   }
 
   function goal(team) {
@@ -2176,7 +2551,7 @@
       S.whistle(true);
       const r = rec[age] = recOf(age), n = ++r[w === 'red' ? 'w' : 'l'], times = n === 1 ? 'once' : n + ' times', ev = SAY[tea ? (w === 'red' ? 'teaLoses' : 'teaWins') : (w === 'red' ? 'kidLoses' : 'kidWins')], x = ev['a' + age];
       remember();
-      return overlay(w === 'red' ? 'You win!' : 'The kid wins!', `${tea ? 'Tea time! ' : ''}${w === 'red' ? `Nice one. You've beaten the ${age}-year-old ${times}.` : `The ${age}-year-old has beaten you ${times}. Rematch?`}<br><span class="kidsays">${pick(x && Math.random() < 0.5 ? x : ev.lines)}</span>`, restart);
+      return overlay(w === 'red' ? 'You win!' : 'The kid wins!', `${tea ? V.tea.end : ''}${w === 'red' ? `Nice one. You've beaten the ${age}-year-old ${times}.` : `The ${age}-year-old has beaten you ${times}. Rematch?`}<br><span class="kidsays">${pick(ev[V.id] && Math.random() < 0.5 ? ev[V.id] : x && Math.random() < 0.5 ? x : ev.lines)}</span>`, restart);
     }
     kickOff(false);
     readyGo(scorer === 'red' ? 'blue' : 'red');   // the side that conceded kicks off
@@ -2355,7 +2730,7 @@
         const dx = s.x - c.x, dz = s.z - c.z, L = Math.hypot(dx, dz), late = goalT - s.t < 0.5 ? 3 : 1;
         if (L < 3) { sc -= 2; continue; }
         let seen = 1;
-        for (let d = 1; d < L && seen; d += 0.6) if (sd(OBST[0], c.x + dx * d / L, c.z + dz * d / L) < 0.3 || sd(OBST[1], c.x + dx * d / L, c.z + dz * d / L) < 0.4) seen = 0;
+        for (let d = 1; d < L && seen; d += 0.6) if (V.tall.some(o => sd(o, c.x + dx * d / L, c.z + dz * d / L) < (o.r ? 0.4 : 0.3))) seen = 0;
         for (const q of s.p) {
           const ax = q.x - c.x, az = q.z - c.z, along = (ax * dx + az * dz) / L;
           if (along > 0 && along < L - 1.8 && Math.abs(ax * dz - az * dx) / L < 1.3) seen *= 0.3;   // a player is in the way
@@ -2437,7 +2812,7 @@
   // The yellow ring and the blob shadow on the ground under the ball (on the pool's water or the flower bed if it is over them), and the pool's splash
   function ballVisuals(dt) {
     const bp = ball.position, over = !fence || fence.t >= 1.9;   // not while the ball is over the fence
-    const gy = Math.hypot(bp.x - OBST[3].x, bp.z - OBST[3].z) < OBST[3].r ? 0.36 : Math.abs(bp.x - OBST[2].x) < OBST[2].hx && Math.abs(bp.z - OBST[2].z) < OBST[2].hz ? 0.42 : 0.03, up = Math.max(0, bp.y - BALL_R);
+    const gy = V.gy(bp.x, bp.z), up = Math.max(0, bp.y - BALL_R);
     ring.visible = phase !== 'replay' && over;
     kring.visible = !!ko && phase !== 'replay';
     if (ko) { kring.position.set(ko.x, 0.035, ko.z); kring.scale.setScalar(ko.r / KO_R); }
@@ -2454,6 +2829,7 @@
   const clock = new THREE.Clock();
   function tick() {
     const dt = Math.min(clock.getDelta(), 0.05);
+    wavT += dt; vanT = teaOn && V.sea ? vanT + dt : 0;
     if (phase !== 'replay') frame(dt);
     if (phase === 'replay') replayStep(dt);
     else { players.forEach(p => animate(p, dt)); animateDog(dt); record(); }
@@ -2464,9 +2840,12 @@
     marker.visible = (!!t || flash.t > 0) && phase === 'play';
     if (t || flash.t > 0) marker.position.set((t || flash).x, 0.04, (t || flash).z);
     ballVisuals(dt);
+    fadeCanopies(dt);
+    if (V.tick) V.tick(dt);
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
   }
+  setVenue(venueId);
   newGame();
   tick();
 })();
