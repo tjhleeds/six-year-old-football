@@ -86,6 +86,7 @@ A few classic six-year-old cheats, discovered in play (the start screen doesn't 
   - **Hands off the nets** (15 s): nobody can grab a goal (the button greys out) and the kid stops hauling.
   - **Kid's in goal** (12 s): it stands in front of its own net, shuffles after the ball, bats it away and sometimes lunges the wrong way. It doesn't attack. It stands 3.6 m out and guesses a side when a shot comes (mostly wrongly for the 4-year-old, less so for the 8-year-old), and steps back towards a lob and can jump for it, so neither a flat shot at a corner nor a lob is a certain goal: roughly a third of each go in against the 6-year-old, more against the 4 and fewer against the 8. Moving its net still works.
   - **Giant ball** (15 s): the ball is 1.6 times bigger (twice would not fit through the goal mouth) and rolls only about half as far.
+  - **Two balls!** (20 s): the kid brings a spare out of the shed (or the beach bag). Both score and bounce off everything and each other, the kid and Biscuit go for the nearer one, and only the main ball can be chipped, go over the fence or get a replay.
 - When a timed rule runs out the kid says so ("OK that rule's finished."). At the end of a match it has a last word ("Best of seven?!" or "I WIN! I WIN!").
 
 ## Garden events

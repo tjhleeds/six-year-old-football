@@ -608,7 +608,7 @@
     mesh.castShadow = true;
     return mesh;
   }
-  const ball = makeBall();
+  let ball = makeBall();
   ball.position.set(0, BALL_R, 0);
   scene.add(ball);
 
@@ -785,6 +785,7 @@
     pull: { force: 1, ms: 1200, lines: ["Not letting you go!", "You're not getting past!"] },
     out: { force: 1, ms: 1300, lines: ['That was OUT!', 'It was out! I saw!'] },
     outOk: { force: 1, ms: 1000, lines: ['...okay it counts.'] },
+    spare: { force: 1, ms: 1500, lines: ['My spare ball!', 'Two balls! Get both!'], beach: ['Ball from my bag!'] },
   };
   // Made-up rules: w = how often it's picked, dur = seconds (none: lasts until the next goal), ok = when it may be picked. Each applies to both players.
   const RULES = [
@@ -793,12 +794,15 @@
     { id: 'notouch', text: 'Hands off the nets!', w: 2, dur: 15 },
     { id: 'keeper', text: "Kid's in goal!", w: 2, dur: 12 },
     { id: 'giant', text: 'Giant ball!', w: 2, dur: 15 },
+    { id: 'two', text: 'Two balls!', w: 2, dur: 20 },
   ];
   const rule = { id: null, t: 0, dur: 0, last: null };
   const is = id => rule.id === id;
   const mood = () => score.blue - score.red <= -2 ? 'sulk' : score.blue - score.red >= 2 ? 'cocky' : '';
 
-  const ballV = { x: 0, y: 0, z: 0 };
+  let ballV = { x: 0, y: 0, z: 0 };
+  // The engine's ball and ballV are the main ball's. The kid and Biscuit think about whichever ball is nearer (onBall swaps it in for their turn); b2 is the rule's spare
+  const mainBall = { m: ball, v: ballV }, b2 = { m: null, v: { x: 0, y: 0, z: 0 }, r0: BALL0, leaving: false };
   let lastTouch = null;   // how the ball was last played: 'chip' (kicked high), 'head' (headed), or null; decides the over-the-fence rule and which goals get a replay
 
   // ---- Sound: everything is synthesised with Web Audio (no files). The context is made on the first touch (browsers need a gesture); a compressor on the bus
@@ -1121,7 +1125,7 @@
     goals.forEach(g => {
       const gp = g.mesh.position;
       if (Math.hypot(gp.x, gp.z) < KO_R + 3.5) { const h = homeSpot(g); gp.set(h.x, 0, h.z); g.mesh.rotation.y = g.home.rot; back = true; }
-      g.prev = toLocal(g, 0, 0);
+      g.prev = toLocal(g, 0, 0); g.prev2 = toLocal(g, b2.m ? b2.m.position.x : 0, b2.m ? b2.m.position.z : 0);
     });
     for (const o of V.props) {   // a prop left on the centre spot is moved aside the same way
       const d = Math.hypot(o.x, o.z), want = KO_R + o.sz + 1.5;
@@ -1137,7 +1141,8 @@
     const bp = ball.position, pp = p.mesh.position;
     if (p.carry || kid.held || p.kickCd > 0 || bp.y > p.reach || Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R > KICK_RANGE) return false;
     dogDrop();
-    lastTouch = chip ? 'chip' : null;
+    if (ball !== mainBall.m) chip = false;   // the spare is never chipped
+    if (ball === mainBall.m) lastTouch = chip ? 'chip' : null;
     const dx = x - bp.x, dz = z - bp.z, d = Math.hypot(dx, dz) || 1;
     if (chip) {   // short chips go up steeper (55 deg), long ones flatter (45)
       const D = clamp(d, 8, 25), a = lerp(55, 45, (D - 8) / 17) * Math.PI / 180, v = Math.sqrt(D * LAND_K * G / Math.sin(2 * a));
@@ -1279,14 +1284,14 @@
 
   // Bounce the ball off a surface (unit normal n pointing at the ball) with restitution e; returns the impact speed. A flat surface it is nearly at rest on lets it settle,
   // then slides it off away from (cx, cz), so it can't balance on a roof or a head.
-  function bounceOff(nx, ny, nz, e, cx, cz, dt) {
-    const vn = ballV.x * nx + ballV.y * ny + ballV.z * nz;
+  function bounceOff(nx, ny, nz, e, cx, cz, dt, b = mainBall) {
+    const v = b.v, vn = v.x * nx + v.y * ny + v.z * nz;
     if (vn >= 0) return 0;
     const flat = ny > 0.8, rest = flat && vn > -1.5, k = rest ? 1 : 1 + e;
-    ballV.x -= k * vn * nx; ballV.y -= k * vn * ny; ballV.z -= k * vn * nz;
+    v.x -= k * vn * nx; v.y -= k * vn * ny; v.z -= k * vn * nz;
     if (rest) {
-      const bp = ball.position, dx = bp.x - cx, dz = bp.z - cz, l = Math.hypot(dx, dz);
-      if (l > 0.01) { ballV.x += dx / l * 4 * dt; ballV.z += dz / l * 4 * dt; } else ballV.x += 4 * dt;
+      const bp = b.m.position, dx = bp.x - cx, dz = bp.z - cz, l = Math.hypot(dx, dz);
+      if (l > 0.01) { v.x += dx / l * 4 * dt; v.z += dz / l * 4 * dt; } else v.x += 4 * dt;
     }
     return -vn;
   }
@@ -1295,8 +1300,8 @@
   const GY = GOAL_H + POST_R;
   const GBOXES = [[-PX, -PX, 0, GY, MOUTH, -MOUTH, POST_R], [PX, PX, 0, GY, MOUTH, -MOUTH, POST_R], [-PX, PX, 0, GOAL_H, -MOUTH, -MOUTH, POST_R],
     [-PX, PX, GY, GY, MOUTH, MOUTH, POST_R], [-PX, PX, GOAL_H, GOAL_H, MOUTH, -MOUTH, 0]];
-  function hitGoal(g, dt) {
-    const pos = ball.position, c = Math.cos(g.mesh.rotation.y), s = Math.sin(g.mesh.rotation.y), gc = toWorld(g, 0, 0);
+  function hitGoal(g, dt, b = mainBall) {
+    const pos = b.m.position, c = Math.cos(g.mesh.rotation.y), s = Math.sin(g.mesh.rotation.y), gc = toWorld(g, 0, 0);
     for (const [x0, x1, y0, y1, z0, z1, th] of GBOXES) {
       const R = BALL_R + th, l = toLocal(g, pos.x, pos.z);
       const px = clamp(l.x, x0, x1), py = clamp(pos.y, y0, y1), pz = clamp(l.z, z0, z1), dx = l.x - px, dy = pos.y - py, dz = l.z - pz, d = Math.hypot(dx, dy, dz);
@@ -1304,7 +1309,7 @@
       const w = toWorld(g, px + dx / d * R, pz + dz / d * R);
       pos.x = w.x; pos.z = w.z; pos.y = py + dy / d * R;
       const post = th && (y0 === y1 || (x0 === x1 && pz < MOUTH + 0.4));   // the crossbar and posts ring and send it back; the net soaks it up
-      const v = bounceOff((dx * c + dz * s) / d, dy / d, (-dx * s + dz * c) / d, post ? 0.6 : th ? 0.1 : 0.3, gc.x, gc.z, dt);
+      const v = bounceOff((dx * c + dz * s) / d, dy / d, (-dx * s + dz * c) / d, post ? 0.6 : th ? 0.1 : 0.3, gc.x, gc.z, dt, b);
       if (v > 2.5) S.hit(post ? 'post' : 'soft', v);
       if (v > 3 && !post && th && y0 !== y1 && phase === 'play' && gate('wrong', 6000)) toast('Wrong side of the net!');   // hit the side or back netting from outside: it can't score
     }
@@ -1404,6 +1409,7 @@
     }
     if (phase === 'fence') return;
     dogStep(dt);
+    if (b2.m) stepBall2(dt);
     if (kid.held) {   // rugby: the ball is in the kid's arms, so no ball physics; bumping the kid is the only thing that can happen
       const bp = ball.position, pp = players[1].mesh.position, f = players[1].fx.face, h = players[1].hb;
       bp.set(pp.x + Math.sin(f) * 1.25, h, pp.z + Math.cos(f) * 1.25); ballV.x = ballV.y = ballV.z = 0; pinT = 0;
@@ -1491,7 +1497,7 @@
   const PI = Math.PI;
   const VENUES = {
     garden: {
-      id: 'garden', group: gardenG, obst: GOBST, tall: [GOBST[0], GOBST[1]], fade: gardenFade,
+      id: 'garden', group: gardenG, obst: GOBST, tall: [GOBST[0], GOBST[1]], fade: gardenFade, spare: { x: 8.2, z: -15.6 },   // (the spare comes out of the shed's front)
       west: GW, westE: BOUNCE, hitSnd: 'wood', run: 1, dragK: 1, rest: REST, gF: GROUND_F, ring: '#ffd23f', sky: '#a9d8f5', ground: '#6a8a45', sun: '#fff0cf',
       over: () => true, ev: {}, nbOut: -0.3, nbY: 5.2,
       tea: { label: 'TEA TIME:', toast: "Tea's ready! Next goal wins!", end: 'Tea time! ', at: { x: 0, z: GL + 6, y: 2 }, snd: 'bell' },
@@ -1751,7 +1757,7 @@
 
     const fade = props.filter(o => o.fadeMat).map(o => ({ mat: o.fadeMat, base: 1, low: 0.25, r: 3.7, o }));
     return {
-      id: 'beach', group: grp, obst, props, sea: true, tall: [props[0], ...castles], fade, deck,
+      id: 'beach', group: grp, obst, props, sea: true, tall: [props[0], ...castles], fade, deck, spare: { x: 8.4, z: 14 },   // (out of the beach bag)
       kid: { range: 1.6 },   // the sand takes the sting out of a long shot, so the kid has to shoot from further out to be as dangerous as in the garden
       west: GW + 6, westE: 0.2, hitSnd: 'soft', run: 0.93, dragK: 1.4, rest: 0.35, gF: 0.45, ring: '#ff3d7f', sky: '#9fdcf5', ground: '#e0cb98', sun: '#fff4dc',
       over: ox => ox > 0, ev: { neighbour: 'deckman', mum: 'iceCream', fetchedPool: 'fetched' }, nbOut: -0.8, nbY: 4.6,
@@ -1841,7 +1847,7 @@
 
     // ---- The cheats (AGES.cheat says how often): only in open play, one at a time, each with a tell and a counter. The ball: "rugby" (it picks the ball up and runs at your net, bump it to make it drop it and get a free kick),
     // "shoelace" (a fake time-out: take the ball while it crouches, or it tricks you), "shirt pull" (slows you for a moment). ----
-    const cheatOk = () => phase === 'play' && !ko && !rule.id && !dog.has && !p.carry && !other.carry && k.state === 'attack' && k.cd.cheat <= 0;
+    const cheatOk = () => phase === 'play' && !ko && !rule.id && !dog.has && !p.carry && !other.carry && k.state === 'attack' && k.cd.cheat <= 0 && !b2.m;   // (no cheats with the spare about: they all grab or trip the ball in hand)
     function startCheat(type, extra) {
       k.cheat = Object.assign({ type, t: 0, jam: 0 }, extra);
       k.cd.cheat = rnd(16, 28) / K.cheat; k.shotIn = -1; k.stuck = k.jam = 0;
@@ -2393,7 +2399,7 @@
         d.speed = DOG_RUN;
         const t = fixTarget(bp.x + ballV.x * 0.25, bp.z + ballV.z * 0.25, 1);
         d.target = via(pos.x, pos.z, t.x, t.z, 1.3);
-        if (Math.hypot(bp.x - pos.x, bp.z - pos.z) < 1.5 + BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 10 && bp.y < BALL_R + 1 && !kid.held) {
+        if (Math.hypot(bp.x - pos.x, bp.z - pos.z) < 1.5 + BALL_R + 0.4 && Math.hypot(ballV.x, ballV.z) < 10 && bp.y < BALL_R + 1 && !kid.held && ball === mainBall.m) {   // (Biscuit takes only the main ball; the spare he nudges)
           d.has = true; d.state = 'carry'; d.t = Math.max(d.t, 4); d.wp = null; d.path = [];
           S.yap(1);
           d.deliver = !!d.mst && Math.random() < 0.7;   // (a dog: now and then he gets the wrong idea and runs off with it)
@@ -2589,18 +2595,72 @@
     if (r.id === 'notouch') { players.forEach(p => p.carry && p.carry.owner && drop(p)); kid.cancel(); }   // (props are not nets: they can still be carried)
     if (r.id === 'keeper') kid.cancel();
     if (r.id === 'giant') setBall(1.6);
+    if (r.id === 'two') startBall2();
     ruleLabelEl.textContent = 'NEW RULE:'; ruleTextEl.textContent = r.text;
     ruleFill.parentNode.style.display = r.dur ? '' : 'none';
     ruleFill.style.width = '100%';
     ruleEl.hidden = false;
     S.chime();
-    say('rule');
+    say(r.id === 'two' ? 'spare' : 'rule');
   }
   function endRule(announce) {
     if (is('giant')) setBall(1);
     const was = rule.id;
     rule.id = null; ruleEl.hidden = true; ruleT = rnd(30, 45) * K.rules;
+    if (was === 'two') endBall2();
     if (was && announce) say('ruleEnd');
+  }
+  // ---- Two balls!: the kid brings a spare out (from the shed, or the beach bag). It lies flat on the ground, so it has no height, chips, fence events or replays. ----
+  function onBall(b, fn) { const m = ball, v = ballV; ball = b.m; ballV = b.v; try { return fn(); } finally { ball = m; ballV = v; } }
+  const pickBall = pos => b2.m && !kid.held && !dog.has && Math.hypot(b2.m.position.x - pos.x, b2.m.position.z - pos.z) < Math.hypot(mainBall.m.position.x - pos.x, mainBall.m.position.z - pos.z) ? b2 : mainBall;
+  function startBall2() {
+    const at = V.spare;
+    b2.m = makeBall(); scene.add(b2.m);
+    b2.m.position.set(at.x, BALL_R, at.z); b2.v.x = b2.v.y = b2.v.z = 0; b2.leaving = false;
+    goals.forEach(g => { g.prev2 = toLocal(g, at.x, at.z); });
+  }
+  function endBall2() { if (phase === 'goal' || phase === 'replay') b2.leaving = true; else removeBall2(); }   // (a goal under way finishes first; afterGoal puts it away)
+  function removeBall2() { if (b2.m) { scene.remove(b2.m); b2.m.geometry.dispose(); b2.m.material.dispose(); b2.m = null; } b2.leaving = false; }
+  function stepBall2(dt) {   // the main ball's rolling, bouncing and goals, on the ground only; the players and Biscuit nudge it, and it bumps the main ball
+    const b = b2, bp = b.m.position, v = b.v, limR = GW - BALL_R, limL = BALL_R - V.west, limZ = GL - BALL_R;
+    bp.y = BALL_R; v.y = 0;
+    let nx = bp.x + v.x * dt, nz = bp.z + v.z * dt;
+    if (nx > limR || nx < limL) { const e = nx > 0 ? BOUNCE : V.westE; nx = clamp(nx, limL, limR); v.x *= -e; }
+    if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; v.z *= -BOUNCE; }
+    for (const o of OBST) {   // the clutter, shed and tree are solid down here too
+      const h = overlap(o, nx, nz, BALL_R);
+      if (!h) continue;
+      nx += h.nx * h.pen; nz += h.nz * h.pen;
+      const vn = v.x * h.nx + v.z * h.nz;
+      if (vn < 0) { v.x -= (1 + BOUNCE) * vn * h.nx; v.z -= (1 + BOUNCE) * vn * h.nz; if (-vn > 2.5) S.hit(o.snd || V.hitSnd, -vn); }
+    }
+    roll(nx - bp.x, nz - bp.z, b.m);
+    bp.x = nx; bp.z = nz;
+    const f = Math.exp(-BALL_DRAG * V.dragK * dt);
+    v.x *= f; v.z *= f;
+    if (Math.hypot(v.x, v.z) < STOP) v.x = v.z = 0;
+    goals.forEach(g => hitGoal(g, dt, b));
+    const nudge = (q, qv, r) => {   // a runner sends it off at PUSH x closing speed; a walker shoves it along
+      const dx = bp.x - q.x, dz = bp.z - q.z, d = Math.hypot(dx, dz), min = r + BALL_R;
+      if (d >= min || d === 0) return;
+      const ux = dx / d, uz = dz / d, closing = (qv.x - v.x) * ux + (qv.z - v.z) * uz;
+      bp.x = q.x + ux * min; bp.z = q.z + uz * min;
+      if (closing > 0) { v.x += PUSH * closing * ux; v.z += PUSH * closing * uz; if (closing > 1.5) S.tap(closing); }
+    };
+    for (const p of players) nudge(p.mesh.position, p.v, PLAYER_R);
+    if (dog.state !== 'gone') nudge(dog.mesh.position, dog.v, DOG_R);
+    const mp = mainBall.m.position, mv = mainBall.v, mx = bp.x - mp.x, mz = bp.z - mp.z, md = Math.hypot(mx, mz);
+    if (md > 0 && md < 2 * BALL_R && mp.y < 2 * BALL_R) {   // the two bump: equal balls, so each takes half the push and the bounce
+      const ux = mx / md, uz = mz / md, pen = (2 * BALL_R - md) / 2, rel = (v.x - mv.x) * ux + (v.z - mv.z) * uz;
+      bp.x += ux * pen; bp.z += uz * pen; mp.x -= ux * pen; mp.z -= uz * pen;
+      if (rel < 0) { const j = (1 + BOUNCE) / 2 * rel; v.x -= j * ux; v.z -= j * uz; mv.x += j * ux; mv.z += j * uz; if (-rel > 1.5) S.tap(-rel); }
+    }
+    bp.x = clamp(bp.x, limL, limR); bp.z = clamp(bp.z, -limZ, limZ);
+    for (const g of goals) {   // through the mouth, from in front: a goal, but no replay
+      const l = toLocal(g, bp.x, bp.z), was = g.prev2;
+      g.prev2 = l;
+      if (phase === 'play' && was.z < MOUTH && l.z >= MOUTH && l.z <= -MOUTH && Math.abs(l.x) < PX) return goal(g.owner === 'red' ? 'blue' : 'red', true);
+    }
   }
   function setBall(s) { BALL_R = BALL0 * s; ball.scale.setScalar(s); ball.position.y = Math.max(ball.position.y, BALL_R); }   // a ball in the air stays up (and drops when it shrinks)
   function chatter(dt) {
@@ -2692,8 +2752,8 @@
       <li>First to ${WIN}. The kid makes up rules...</li></ul>`, begin);
   }
 
-  function goal(team) {
-    const pts = is('double') ? 2 : 1, byDog = dog.has;   // the ball was in Biscuit's mouth: it counts for whoever was attacking that goal
+  function goal(team, from2) {
+    const pts = is('double') ? 2 : 1, byDog = !from2 && dog.has;   // the ball was in Biscuit's mouth: it counts for whoever was attacking that goal
     phase = 'goal';   // before the drops below, so letting go of a net is silent
     const tried = team === 'blue' && T - kid.tryT < 1.5;   // thrown in rugby-style
     kid.abort();
@@ -2707,7 +2767,7 @@
     scorer = team; shotChk = 0; bannerT = 0;
     showScore();
     players.forEach(p => { drop(p); p.target = null; });
-    rpWant = byDog || carried || tried || !!lastTouch || !!(decided || score.red >= WIN || score.blue >= WIN);   // replays only for the special ones: Biscuit's, a net pushed over the ball, a chip or a header, the match winner
+    rpWant = !from2 && (byDog || carried || tried || !!lastTouch || !!(decided || score.red >= WIN || score.blue >= WIN));   // replays only for the special ones: Biscuit's, a net pushed over the ball, a chip or a header, the match winner
     const out = team === 'red' && !byDog && !decided && !rule.id && Math.random() < K.out;   // "That was out!": the kid runs for the ball, then admits it counts
     pauseT = out ? 2.2 : rpWant ? 1.6 : 1.3;
     if (out) { kid.grabBall = true; kid.outAt = T + 1.1; }
@@ -2731,6 +2791,7 @@
 
   function afterGoal() {
     banner.hidden = true;
+    if (b2.leaving) removeBall2();
     const w = decided || (score.red >= WIN ? 'red' : score.blue >= WIN ? 'blue' : null);
     decided = null;
     const tea = teaEnd; teaEnd = false;
@@ -2812,12 +2873,12 @@
   }
 
   const rollAxis = new THREE.Vector3(), rollQ = new THREE.Quaternion();
-  function roll(dx, dz) {
+  function roll(dx, dz, m = mainBall.m) {
     const d = Math.hypot(dx, dz);
     if (d < 1e-6) return;
     rollAxis.set(dz / d, 0, -dx / d);                   // up x direction of travel
     rollQ.setFromAxisAngle(rollAxis, d / BALL_R);
-    ball.quaternion.premultiply(rollQ);
+    m.quaternion.premultiply(rollQ);
   }
 
   canvas.addEventListener('pointerdown', e => {
@@ -2842,7 +2903,7 @@
     const me = players[0], up = e.type === 'pointerup', ms = performance.now() - gesture.t0, len = Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy);
     const tap = up && !gesture.moved && ms < TAP_MS, flick = up && !tap && ms < FLICK_MS && len > FLICK_PX && pointerToGround(e);
     me.target = null;
-    if (tap && (phase === 'fence' || (phase === 'play' && !kick(me, gesture.x, gesture.z)))) me.target = { x: gesture.x, z: gesture.z };
+    if (tap && (phase === 'fence' || (phase === 'play' && !onBall(pickBall(me.mesh.position), () => kick(me, gesture.x, gesture.z))))) me.target = { x: gesture.x, z: gesture.z };
     else if (flick && phase === 'play') {   // the swipe's direction on the ground, and how far it goes from how long and how fast it was
       const ex = hit.x, ez = hit.z, dx = ex - gesture.x, dz = ez - gesture.z, L = Math.hypot(dx, dz) || 1, bp = ball.position;
       const D = 8 + 17 * (0.6 * clamp((len - FLICK_PX) / 200, 0, 1) + 0.4 * clamp(len / ms / 2.5, 0, 1));
@@ -2997,9 +3058,9 @@
     if (phase === 'goal' && (pauseT -= dt) <= 0) return rpWant ? startReplay() : afterGoal();
     if (bannerT > 0 && (bannerT -= dt) <= 0 && phase === 'play') banner.hidden = true;
     if (ko) koStep(dt);
-    if (phase === 'play') { playT += dt; fenceCd -= dt; if (ko && ko.side === 'red') players[1].target = ko.free ? kid.walkOut() : null; else kid.update(dt); chatter(dt); }
+    if (phase === 'play') { playT += dt; fenceCd -= dt; if (ko && ko.side === 'red') players[1].target = ko.free ? kid.walkOut() : null; else onBall(pickBall(players[1].mesh.position), () => kid.update(dt)); chatter(dt); }
     if (phase === 'fence') fenceStep(dt);
-    else dogAI(dt);
+    else onBall(pickBall(dog.mesh.position), () => dogAI(dt));
     if (phase === 'goal' && kid.grabBall) players[1].target = { x: ball.position.x, z: ball.position.z };
     if (phase === 'goal' && kid.outAt && T >= kid.outAt) { kid.outAt = 0; say('outOk'); }
     if (phase === 'goal' && kid.celeb) { const c = kid.celeb; c.a += dt * 2.6; players[1].target = fixTarget(c.x + Math.cos(c.a) * 3, c.z + Math.sin(c.a) * 3, PLAYER_R); }   // aeroplane lap
