@@ -15,6 +15,7 @@
     --hud-muted: #b7c7b4;
     --accent: #ffd23f;
     --accent-ink: #1b1600;
+    --hud-h: calc(64px + env(safe-area-inset-top, 0px));   /* the score bar's height: prompts start below it */
     --font-display: "Saira Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
     color-scheme: dark;
   }
@@ -80,11 +81,14 @@
   .hud { z-index: 2; }  /* keep score and New game usable over the prompts */
   .overlay {
     position: fixed; inset: 0; display: grid; place-items: center; overflow-y: auto;
-    padding: 16px; background: rgba(10, 22, 15, 0.9); text-align: center;
+    padding: calc(var(--hud-h) + 6px) 16px 16px; background: rgba(10, 22, 15, 0.9); text-align: center;   /* clear of the HUD; scrolls rather than clips on a short screen */
   }
-  .overlay > div { margin: auto; padding-top: 52px; }   /* clear of the HUD; scrolls rather than clips on a short screen */
+  .overlay > div { margin: auto; }
   .overlay h1 { margin: 0 0 8px; font-weight: 800; font-size: 40px; letter-spacing: 0.06em; text-transform: uppercase; }
   .ovtext { margin: 0 0 24px; font-size: 20px; color: var(--hud-muted); }
+  .ovtext .lead { margin: 0 auto 10px; max-width: 340px; font-size: 24px; font-weight: 800; line-height: 1.1; color: var(--hud-fg); }
+  .ovtext .lead b { color: #ff6b66; }
+  .ovtext .lead b.bl { color: #6fa3ff; }
   .ovtext ul { margin: 0 auto; padding-left: 20px; max-width: 340px; text-align: left; font-size: 19px; line-height: 1.25; }
   .ovtext li { margin-bottom: 6px; }
   .ovtext b { color: var(--hud-fg); }
@@ -93,18 +97,19 @@
     font-weight: 800; font-size: 60px; letter-spacing: 0.06em; text-transform: uppercase; text-shadow: 0 3px 14px rgba(0, 0, 0, 0.7);
   }
   .toast {
-    position: fixed; left: 50%; transform: translateX(-50%); top: 19%; max-width: calc(100% - 32px);
+    position: fixed; left: 50%; transform: translateX(-50%); top: 19%; width: max-content; max-width: calc(100% - 32px); box-sizing: border-box;
     padding: 8px 16px; border-radius: 20px; background: var(--hud-bg); pointer-events: none;
     font-weight: 600; font-size: 20px; letter-spacing: 0.04em; text-align: center;
   }
   .toast[hidden] { display: none; }
+  .toast.low { top: auto; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); background: var(--accent); color: var(--accent-ink); font-size: 17px; }   /* the Grab hint sits right above its button */
   .banner small { display: block; font-size: 26px; color: var(--accent); }
   /* The kid's speech bubble (moved by script to follow it) and the made-up-rule card under the score */
   @keyframes pop { from { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.08); } to { transform: scale(1); opacity: 1; } }
   .bubble { position: fixed; left: 0; top: 0; z-index: 1; max-width: 250px; pointer-events: none; }
   .bubble b, .kidsays {
     display: block; padding: 7px 14px 8px; border-radius: 18px; background: #fff; color: #1d1b2b; text-align: center;
-    font: 800 22px/1.05 var(--font-display); letter-spacing: 0.03em; text-transform: uppercase;
+    font: 800 clamp(16px, 5vw, 20px)/1.05 var(--font-display); letter-spacing: 0.03em; text-transform: uppercase;
   }
   .bubble b { position: relative; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); transform-origin: var(--tx, 50%) 100%; animation: pop 0.22s ease-out; }
   .bubble b::after { content: ""; position: absolute; left: var(--tx, 50%); margin-left: -8px; bottom: -8px; border: 8px solid transparent; border-top-color: #fff; border-bottom-width: 0; }
@@ -112,8 +117,8 @@
   .bubble.below b::after { bottom: auto; top: -8px; border-top-width: 0; border-top-color: transparent; border-bottom: 8px solid #fff; }
   .kidsays { display: inline-block; margin-top: 16px; font-size: 28px; color: #1d1b2b; }
   .rule {
-    position: fixed; left: 0; right: 0; margin: 0 auto; z-index: 1; top: calc(66px + env(safe-area-inset-top, 0px));
-    width: fit-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 4px 14px 8px; border-radius: 8px;   /* slim: the far net sits just below it */
+    position: fixed; left: 0; right: 0; margin: 0 auto; z-index: 1; bottom: calc(88px + env(safe-area-inset-bottom, 0px));   /* a slim chip just above the Grab button: clear of both nets */
+    width: fit-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 4px 14px 8px; border-radius: 8px;
     background: var(--accent); color: var(--accent-ink); text-align: center; pointer-events: none; overflow: hidden;
     font-size: 18px; font-weight: 800; line-height: 1.1; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap;
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); animation: pop 0.25s ease-out;
@@ -121,7 +126,13 @@
   .rule small { font-size: 12px; letter-spacing: 0.14em; opacity: 0.75; margin-right: 4px; }
   .rule i { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(27, 22, 0, 0.25); }
   .rule i b { display: block; height: 100%; background: var(--accent-ink); }
-  @media (prefers-reduced-motion: reduce) { .bubble b, .rule { animation: none; } }
+  /* A ball over the fence: the score bar and rule card fade so the neighbour and his bubble are in the clear */
+  .hud, .rule { transition: opacity 0.15s; }
+  body.fencing .hud, body.fencing .rule { opacity: 0; }
+  body.fencing .hud button { pointer-events: none; }
+  @keyframes pulse { 50% { transform: translateX(-50%) scale(1.1); box-shadow: 0 0 0 10px rgba(255, 210, 63, 0.4), 0 4px 16px rgba(0, 0, 0, 0.45); } }
+  .grab.hint { animation: pulse 0.7s ease-in-out 5; }
+  @media (prefers-reduced-motion: reduce) { .bubble b, .rule, .grab.hint { animation: none; } }
   /* Instant replay: black letterbox bars slide in, a blinking REPLAY badge, and the live HUD steps aside. Tapping anywhere skips. */
   .replay { position: fixed; inset: 0; z-index: 3; visibility: hidden; cursor: pointer; --bar: clamp(40px, 12vh, 96px); }
   body.replaying .replay { visibility: visible; }
@@ -147,9 +158,9 @@
   .age.on { background: var(--accent); color: var(--accent-ink); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); }
   .age.on small { color: rgba(27, 22, 0, 0.75); }
   @media (max-height: 700px) {
-    .overlay > div { padding-top: 46px; }
     .overlay h1 { font-size: 32px; margin-bottom: 4px; }
     .ovtext { font-size: 17px; margin-bottom: 12px; }
+    .ovtext .lead { font-size: 20px; margin-bottom: 6px; }
     .ovtext ul { font-size: 16px; line-height: 1.2; }
     .ovtext li { margin-bottom: 4px; }
     .choices { gap: 8px; }
@@ -695,7 +706,7 @@
   const TURN = 3, CARRY_D = PLAYER_R - (-GOAL_DEPTH / 2);     // goal turning speed (rad/s); player-to-goal distance while pushing it from behind
   const KICK = 28, BALL_DRAG = 1.2, PUSH = 1.2;               // a kick rolls KICK / BALL_DRAG = ~23 m; a runner sends the ball off at PUSH x closing speed
   const KICK_RANGE = 2.5, KICK_CD = 0.35, GRAB_R = 5;         // max gap to the ball for a kick (m); max distance to a goal's centre to grab it
-  const TAP_MS = 250, TAP_PX = 14, FLICK_MS = 300, FLICK_PX = 25, WIN = 5;   // a tap is under 250 ms and 14 px; a flick (chip) under 300 ms and over 25 px
+  const TAP_MS = 450, TAP_PX = 14, FLICK_MS = 400, FLICK_PX = 25, WIN = 5;   // a tap is under 450 ms and 14 px; a flick (chip) under 400 ms and over 25 px (slower thumbs count)
   const STOP = 0.3, STEP = 1 / 120;
   const TEAMS = {
     red: { name: 'Red', color: TEAM_COL.red, kickoff: 6 },    // own half +z, scores in Blue's goal
@@ -739,17 +750,15 @@
     idle: { p: 0.7, lines: ['Daddy, watch this!', "I'm Messi!", 'Five more minutes!', 'Can we have ice cream after?'], sulk: ['This game is rubbish!', 'I want a different ball!'], cocky: ["I'm SO good at this!", 'Ronaldo who?', 'Is that all you\'ve got?'],
       a4: ["I'm FOUR!", 'My turn!', 'I need a wee!'], a8: ['Too easy.', 'Get good, Dad!', 'Is that your best?'] },
     ruleEnd: { force: 1, lines: ["OK that rule's finished.", "That rule's all done.", 'Rule over! Now another one!'] },
-    rule_double: { force: 1, ms: 2600, lines: ["New rule! Next goal's worth DOUBLE!"] },
-    rule_nextwins: { force: 1, ms: 2600, lines: ['New rule! Next goal WINS!'] },
-    rule_notouch: { force: 1, ms: 2600, lines: ['New rule! Hands off the nets!'] },
-    rule_keeper: { force: 1, ms: 2600, lines: ["New rule! I'm in goal!"] },
-    rule_giant: { force: 1, ms: 2600, lines: ['New rule! GIANT BALL!'] },
+    rule: { force: 1, ms: 2200, lines: ['NEW RULE!', 'My rules!'] },   // the card under the bubble says which
+    dodge: { force: 1, ms: 1300, lines: ['Nope!', "Can't score now!", 'Not looking!'] },   // the tell before it drags its own net away from a shot
+    koWait: { force: 1, ms: 1500, lines: ['Go on then!', 'Hurry up!'] },
     dogIn: { force: 1, lines: ['BISCUIT! NO!'] },
     dogTakes: { p: 0.8, lines: ['Biscuit, drop it!'] },
     dogKid: { force: 1, lines: ['Good boy Biscuit!', "He's on my team!"] },
     dogRed: { force: 1, lines: ['BISCUIT! NO!', "That doesn't count!"] },
     overFence: { force: 1, ms: 1300, lines: ['Over the fence!', 'You get it!'] },
-    neighbour: { force: 1, ms: 1500, lines: ['Is this yours AGAIN?'] },
+    neighbour: { force: 1, ms: 1150, lines: ['Is this yours AGAIN?'] },
     mum: { force: 1, ms: 2800, lines: ["Tea's ready!"] },
     teaWins: { lines: ['I WIN! Now tea!', 'Winner picks pudding!'] },
     teaLoses: { lines: ["But I wasn't finished!", 'Five more minutes!', "That's not fair, Mum called!"] },
@@ -772,6 +781,7 @@
   const mood = () => score.blue - score.red <= -2 ? 'sulk' : score.blue - score.red >= 2 ? 'cocky' : '';
 
   const ballV = { x: 0, y: 0, z: 0 };
+  let lastTouch = null;   // how the ball was last played: 'chip' (kicked high), 'head' (headed), or null; decides the over-the-fence rule and which goals get a replay
 
   // ---- Sound: everything is synthesised with Web Audio (no files). The context is made on the first touch (browsers need a gesture); a compressor on the bus
   // keeps overlapping sounds from clipping. Each S.x(...) below is fire-and-forget and can never throw into the game. ----
@@ -1047,9 +1057,8 @@
     g.carrier = p; p.carry = g;
     S.clatter();
     say(p.team === 'red' ? 'redGrab' : g.owner === 'blue' ? 'kidGrabOwn' : 'kidGrabYours');
-    const pp = p.mesh.position, gp = g.mesh.position, f = facing(g);
-    // Grabbed from the mouth side: spin it so the mouth faces away from the player (they push from the back)
-    if ((pp.x - gp.x) * f.x + (pp.z - gp.z) * f.z > 0) g.mesh.rotation.y = Math.atan2(pp.x - gp.x, pp.z - gp.z);
+    const pp = p.mesh.position, gp = g.mesh.position;
+    g.oa = Math.atan2(gp.x - pp.x, gp.z - pp.z);   // the net keeps the way it faces; it swings round to the front of the player as they set off
   }
 
   function kickOff(resetGoals) {
@@ -1062,7 +1071,7 @@
       p.mesh.position.set(0, 0, z); p.v.x = p.v.z = 0; p.target = null; p.kickCd = 0;
       Object.assign(p.fx, { face: z > 0 ? Math.PI : 0, kick: 0, look: 0, stag: 0, pose: null });
     });
-    kid.celeb = null; rn = 0;
+    kid.celeb = null; rn = 0; ko = null; lastTouch = null;
     ball.position.set(0, BALL_R, 0);
     ballV.x = ballV.y = ballV.z = 0;
     shotChk = 0;
@@ -1076,6 +1085,7 @@
     const bp = ball.position, pp = p.mesh.position;
     if (p.carry || p.kickCd > 0 || bp.y > p.reach || Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R > KICK_RANGE) return false;
     dogDrop();
+    lastTouch = chip ? 'chip' : null;
     const dx = x - bp.x, dz = z - bp.z, d = Math.hypot(dx, dz) || 1;
     if (chip) {   // short chips go up steeper (55 deg), long ones flatter (45)
       const D = clamp(d, 8, 25), a = lerp(55, 45, (D - 8) / 17) * Math.PI / 180, v = Math.sqrt(D * LAND_K * G / Math.sin(2 * a));
@@ -1152,13 +1162,13 @@
   // The carrier pushes the goal like a trolley: it stays in front of them and slowly turns to face the way they travel
   function carryGoal(p, dt) {
     const g = p.carry, pos = p.mesh.position, gp = g.mesh.position;
-    if (Math.hypot(p.v.x, p.v.z) > 1) {
-      const dr = Math.atan2(Math.sin(Math.atan2(-p.v.x, -p.v.z) - g.mesh.rotation.y), Math.cos(Math.atan2(-p.v.x, -p.v.z) - g.mesh.rotation.y)), turn = TURN * dt;
-      g.mesh.rotation.y += Math.abs(dr) <= turn ? dr : Math.sign(dr) * turn;
+    if (Math.hypot(p.v.x, p.v.z) > 1) {   // the mouth, and the net's place in front of the player, both turn towards the way they travel at the same rate
+      const turn = TURN * dt, dr = wrap(Math.atan2(-p.v.x, -p.v.z) - g.mesh.rotation.y), da = wrap(Math.atan2(p.v.x, p.v.z) - g.oa);
+      g.mesh.rotation.y += clamp(dr, -turn, turn); g.oa += clamp(da, -turn, turn);
     }
-    const f = facing(g), k = Math.min(1, 15 * dt);
-    gp.x += (pos.x + f.x * CARRY_D - gp.x) * k;
-    gp.z += (pos.z + f.z * CARRY_D - gp.z) * k;
+    const k = Math.min(1, 15 * dt);
+    gp.x += (pos.x + Math.sin(g.oa) * CARRY_D - gp.x) * k;
+    gp.z += (pos.z + Math.cos(g.oa) * CARRY_D - gp.z) * k;
     const back = clampGoal(g), push = pushGoal(g);      // the fence or clutter is in the way: the player is held back by the same amount
     pos.x += back.x + push.x; pos.z += back.z + push.z;
     inBounds(pos, PLAYER_R);
@@ -1215,6 +1225,7 @@
       const post = th && (y0 === y1 || (x0 === x1 && pz < MOUTH + 0.4));   // the crossbar and posts ring and send it back; the net soaks it up
       const v = bounceOff((dx * c + dz * s) / d, dy / d, (-dx * s + dz * c) / d, post ? 0.6 : th ? 0.1 : 0.3, gc.x, gc.z, dt);
       if (v > 2.5) S.hit(post ? 'post' : 'soft', v);
+      if (v > 3 && !post && th && y0 !== y1 && phase === 'play' && gate('wrong', 6000)) toast('Wrong side of the net!');   // hit the side or back netting from outside: it can't score
     }
   }
 
@@ -1258,10 +1269,10 @@
   let pinT = 0, bumping = false;   // seconds the ball has sat motionless against the fence or clutter
   const toastEl = document.getElementById('toast');
   let toastTimer = 0;
-  function toast(msg) {
-    toastEl.textContent = msg; toastEl.hidden = false;
+  function toast(msg, ms = 1800, low = false) {
+    toastEl.textContent = msg; toastEl.hidden = false; toastEl.classList.toggle('low', low);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 1800);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms);
   }
   const BODY = [[PLAYER_R, 0.25], [0.65, 1]];   // [radius, height as a fraction of hb]: the narrow head lets a lob drop in past a keeper
   function bodyHit(p, r, h, dt) {   // the ball against one of a player's cylinders: true if touching
@@ -1274,9 +1285,10 @@
     bp.x += nx * pen; bp.y += ny * pen; bp.z += nz * pen;
     const closing = (p.v.x - ballV.x) * nx - ballV.y * ny + (p.v.z - ballV.z) * nz, head = ny > 0.5 && h === p.hb;
     if (closing > 0) {
-      const m = (head ? 1.7 : PUSH) * closing;   // a header bounces up livelier than a dribble
+      const m = (head ? 1.3 : PUSH) * closing;   // a header bounces up livelier than a dribble (but not into orbit)
       ballV.x += m * nx; ballV.y += m * ny; ballV.z += m * nz;
-      if (head) { ballV.x += p.v.x * 0.4; ballV.z += p.v.z * 0.4; }
+      if (head) { ballV.x += p.v.x * 0.4; ballV.z += p.v.z * 0.4; ballV.y = Math.min(ballV.y, 6.5); }
+      lastTouch = head ? 'head' : null;
       if (closing > 1.5) S.tap(closing);
     }
     if (head && ballV.y < 1 && Math.hypot(ballV.x, ballV.z) < 2) { ballV.x += ex / hd * 4 * dt; ballV.z += ez / hd * 4 * dt; }   // balanced on a head: slide off
@@ -1284,6 +1296,14 @@
   }
   function step(dt) {
     players.forEach(p => stepPlayer(p, dt));
+    if (ko) {   // kick-off: whoever isn't kicking stays outside the centre circle until the ball is touched
+      const q = players[ko.side === 'red' ? 1 : 0], pos = q.mesh.position, d = Math.hypot(pos.x, pos.z);
+      if (d < KO_R) {
+        const nx = d > 0.01 ? pos.x / d : 0, nz = d > 0.01 ? pos.z / d : q.team === 'red' ? 1 : -1, vn = q.v.x * nx + q.v.z * nz;
+        pos.x = nx * KO_R; pos.z = nz * KO_R;
+        if (vn < 0) { q.v.x -= vn * nx; q.v.z -= vn * nz; }
+      }
+    }
     if (phase === 'fence') return;
     dogStep(dt);
 
@@ -1292,8 +1312,8 @@
     if (ballV.x || ballV.z) {
       let nx = bp.x + ballV.x * dt, nz = bp.z + ballV.z * dt;
       const side = Math.abs(nx) > limX;
-      // Over the fence: the ball's bottom is above the top of it as it reaches it (a chip, or a very high bounce)
-      if ((side || nz < -limZ) && phase === 'play' && fenceCd <= 0 && bp.y - BALL_R > FENCE_H) return startFence(side ? Math.sign(nx) : 0, side ? 0 : -1, nx, nz);
+      // Over the fence: only a deliberate chip whose bottom is above the top of it as it reaches it (a header or a bounce just rebounds, like a chip inside the cooldown)
+      if ((side || nz < -limZ) && phase === 'play' && fenceCd <= 0 && lastTouch === 'chip' && bp.y - BALL_R > FENCE_H) return startFence(side ? Math.sign(nx) : 0, side ? 0 : -1, nx, nz);
       if (Math.abs(nx) > limX) { nx = Math.sign(nx) * limX; if (Math.abs(ballV.x) > 2.5) S.hit('wood', Math.abs(ballV.x)); ballV.x *= -BOUNCE; }
       if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; if (Math.abs(ballV.z) > 2.5) S.hit('wood', Math.abs(ballV.z)); ballV.z *= -BOUNCE; }
       roll(nx - bp.x, nz - bp.z);
@@ -1448,7 +1468,7 @@
       else to(b.x - gx * 3 + gz * Math.sign(side || 1) * 3.5, b.z - gz * 3 - gx * Math.sign(side || 1) * 3.5);   // in front of it: swing round
       // shoot: in reach, goal mouth open to the ball, not too far
       const gap = Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R;
-      if (k.cd.shot <= 0 && k.shotIn < 0 && gap < 2 && Math.hypot(m.x - bp.x, m.z - bp.z) < K.range && open(opp, bp.x, bp.z)
+      if (!ko && k.cd.shot <= 0 && k.shotIn < 0 && gap < 2 && Math.hypot(m.x - bp.x, m.z - bp.z) < K.range && open(opp, bp.x, bp.z)
         && (bp.x - pp.x) * (m.x - bp.x) + (bp.z - pp.z) * (m.z - bp.z) > 0) k.shotIn = rnd(0.05, 0.2) * K.react;
     }
 
@@ -1488,11 +1508,12 @@
       const og = own.mesh.position, mw = toWorld(own, 0, MOUTH);
       const dm = Math.hypot(mw.x - bp.x, mw.z - bp.z) || 1, vt = (ballV.x * (mw.x - bp.x) + ballV.z * (mw.z - bp.z)) / dm;
       const shot = vt > 8 && dm < 22 && open(own, bp.x, bp.z);
-      const lurk = dm < 11 && Math.hypot(pp.x - bp.x, pp.z - bp.z) < 6 && open(own, bp.x, bp.z);
-      if ((shot || lurk) && !own.carrier && k.cd.defend <= 0 && Math.random() < (shot ? 0.45 : 0.6) * K.defend) {
+      const lurk = dm < 12 && Math.hypot(pp.x - bp.x, pp.z - bp.z) < 6.5 && open(own, bp.x, bp.z);   // you are lining up a shot
+      if ((shot || lurk) && !own.carrier && k.cd.defend <= 0 && Math.random() < (shot ? 0.45 : 0.7) * K.defend) {
         // Drag it out of the way (sideways or up against a fence, whichever side the shed isn't). The mouth turns to face where it's pushed.
         const away = bp.x > og.x ? -1 : 1, all = dodgeSpots(s), far = all.filter(sp => Math.sign(sp.x) === away), pool = far.length ? far : all;
         if (pool.length) {
+          say('dodge');
           park(own, pool[Math.floor(Math.random() * pool.length)]);
           k.cd.defend = rnd(6, 10) / K.defend; k.cd.tidy = rnd(4, 6);
           return;
@@ -1637,7 +1658,7 @@
     piece(g, ball8(0.13), '#c98c68', 0, 2.34, 0.55);
     piece(g, new THREE.BoxGeometry(0.42, 0.12, 0.12), grey, 0, 2.17, 0.5);
     piece(g, new THREE.BoxGeometry(0.26, 0.06, 0.06), '#3a2418', 0, 2.0, 0.5);
-    g.scale.setScalar(1.7); g.visible = false; scene.add(g);
+    g.scale.setScalar(1.9); g.visible = false; scene.add(g);   // big, so he reads from the high camera
     return g;
   })();
 
@@ -1789,46 +1810,47 @@
     r.tongue.visible = a > 0.5 || d.lying;
   }
 
-  // Over the fence: a ball that reaches the side or far fence above the top of it (see step) is gone. Play stops for about 3 s: the ball arcs away, the neighbour pops up
-  // behind the fence, grumbles, and lobs it back onto open lawn near where it went out.
+  // Over the fence: a chip that reaches the side or far fence above the top of it (see step) is gone. Play stops for about 2 s (the players can still move): the ball arcs away,
+  // the neighbour pops up behind the fence, grumbles, and lobs it back onto open lawn near where it went out. The score bar fades so he and his bubble are in the clear.
+  const NB_OUT = -0.3;   // where the neighbour stands relative to the fence line: a touch inside, so a side-fence neighbour isn't cut off by the screen edge
   function startFence(ox, oz, nx, nz) {
     const x0 = ox ? ox * GW : clamp(nx, -4, 3), z0 = ox ? clamp(nz, -GL + 3, GL - 6) : -GL;
     const land = openLawn(x0 - ox * 3, z0 - oz * 3, 1) || [0, 0];
     fence = { t: 0, ox, oz, x0, z0, y0: ball.position.y, land: { x: land[0], z: land[1] }, said: false, lobbed: false, sx: 0, sz: 0 };
     phase = 'fence';
-    players.forEach(p => { p.target = null; });
+    document.body.classList.add('fencing');
     dog.v.x = dog.v.z = 0; dog.target = null;
     ballV.x = ballV.y = ballV.z = 0; shotChk = 0;
-    nb.position.set(x0 + ox * 1.0, -3.4, z0 + oz * 1.0); nb.rotation.y = Math.atan2(-ox, -oz);
-    toast('The ball went over the fence!');
+    nb.position.set(x0 + ox * NB_OUT, -3.4, z0 + oz * NB_OUT); nb.rotation.y = Math.atan2(-ox, -oz);
     S.hit('wood', 30);
     say('overFence');
   }
   function fenceStep(dt) {
     const f = fence, bp = ball.position, t = (f.t += dt), { ox, oz } = f;
-    if (t < 0.9) {             // up and over, out of sight
-      const u = t / 0.9, s = -BALL_R + 8 * u;
+    if (t < 0.6) {             // up and over, out of sight
+      const u = t / 0.6, s = -BALL_R + 8 * u;
       bp.set(f.x0 + ox * s, f.y0 + 5 * Math.sin(Math.PI * Math.sqrt(u)), f.z0 + oz * s);
       ball.rotateX(dt * 14);
       ball.visible = u < 0.6;
     } else {
       nb.visible = true;
-      const up = ease(clamp((t - 0.9) / 0.3, 0, 1)) * (1 - ease(clamp((t - 2.3) / 0.4, 0, 1)));
+      const up = ease(clamp((t - 0.6) / 0.25, 0, 1)) * (1 - ease(clamp((t - 1.55) / 0.3, 0, 1)));
       nb.position.y = lerp(-3.4, 0.2, up);
-      if (!f.said && t >= 1.15) { f.said = true; say('neighbour', undefined, { x: nb.position.x, z: nb.position.z, y: 5.2 }); }
-      if (t >= 1.9) {          // the lob back
+      if (!f.said && t >= 0.8) { f.said = true; say('neighbour', undefined, { x: nb.position.x, z: nb.position.z, y: 5.2 }); }
+      if (t >= 1.25) {         // the lob back
         if (!f.lobbed) { f.lobbed = true; f.sx = nb.position.x - ox * 0.4; f.sz = nb.position.z - oz * 0.4; ball.visible = true; }
-        const u = Math.min(1, (t - 1.9) / 0.9);
+        const u = Math.min(1, (t - 1.25) / 0.7);
         bp.set(lerp(f.sx, f.land.x, u), BALL_R + (2.4 - BALL_R) * (1 - u) + 5 * Math.sin(Math.PI * u), lerp(f.sz, f.land.z, u));
         ball.rotateX(dt * 10);
-        if (t >= 2.85) endFence();
+        if (t >= 1.95) endFence();
       }
     }
   }
   function endFence() {
     ball.position.set(fence.land.x, BALL_R, fence.land.z);
     ball.visible = true; nb.visible = false; fence = null;
-    ballV.x = ballV.y = ballV.z = 0; fenceCd = 10;   // a second one inside 10 s clips the fence top and bounces back
+    ballV.x = ballV.y = ballV.z = 0; fenceCd = 45;   // another one inside 45 s just bounces off the fence
+    document.body.classList.remove('fencing');
     goals.forEach(g => { g.prev = toLocal(g, ball.position.x, ball.position.z); });   // a stale position must not read as a goal
     phase = 'play';
   }
@@ -1851,12 +1873,14 @@
   function resetEvents() {
     dogDrop();
     Object.assign(dog, { state: 'gone', lying: false, target: null }); dog.v.x = dog.v.z = 0; dog.mesh.visible = false;
-    fence = null; nb.visible = false; ball.visible = true; ball.position.y = BALL_R; ballV.y = 0;
+    fence = null; nb.visible = false; ball.visible = true; ball.position.y = BALL_R; ballV.y = 0; document.body.classList.remove('fencing');
     teaOn = teaEnd = false; playT = 0; fenceCd = 0;
   }
 
   // ---- Game flow ----
-  let phase = 'overlay', pauseT = 0;      // overlay (start / end) -> play <-> goal (short celebration)
+  let phase = 'overlay', pauseT = 0;      // overlay (start / end) -> ready ("Ready... GO!") -> play <-> goal (short celebration, then maybe a replay); a fence stoppage can interrupt play
+  const KO_R = 4.5, READY_T = 0.6;        // radius of the kick-off circle (m); seconds of "Ready..." before the whistle
+  let ko = null, bannerT = 0, rpWant = false;   // the kick-off in progress: { side: who kicks, t, idle } until the ball is touched; seconds left on the GO banner; does this goal get a replay
   const score = { red: 0, blue: 0 };
   const scoreEl = document.getElementById('score');
   const ov = document.getElementById('overlay'), banner = document.getElementById('banner');
@@ -1873,7 +1897,7 @@
     if (phase === 'overlay' || (!e.force && (T < sayCd || Math.random() > e.p))) return;
     const m = e[mood()], mix = m && Math.random() < 0.6, x = e['a' + age];   // a few lines are only for the 4 or 8-year-old
     bubbleIn.textContent = line || pick(x && Math.random() < 0.4 ? x : mix ? m : e.lines);
-    S.babble(bubbleIn.textContent, ev === 'neighbour' ? 'nb' : ev === 'mum' ? 'mum' : 'kid', e.ms > 2500 ? 0.6 : 0);   // long bubbles are rule or tea calls: let the chime / bell go first
+    S.babble(bubbleIn.textContent, ev === 'neighbour' ? 'nb' : ev === 'mum' ? 'mum' : 'kid', e.ms > 2000 ? 0.6 : 0);   // long bubbles are rule or tea calls: let the chime / bell go first
     if (mix && mood() === 'sulk' && phase === 'play' && !players[1].carry) pose(players[1], 'stamp', 1.2);   // a sulky line: stamp about briefly
     bubbleEl.hidden = false;
     bubbleIn.style.animation = 'none'; void bubbleIn.offsetWidth; bubbleIn.style.animation = '';   // replay the pop
@@ -1891,8 +1915,8 @@
     let [kx, kyHead] = proj(speakerAt ? speakerAt.y : players[1].rig.top);
     const [, kyFoot] = proj(0), off = phase === 'replay' && (bv.z > 1 || kx < 0 || kx > W || kyHead < 0 || kyHead > H);   // the kid is out of shot: a voice from off camera
     if (off) kx = W / 2;
-    const rp = phase === 'replay', top = Math.max(rp ? replayEl.firstChild.getBoundingClientRect().bottom : hudEl.getBoundingClientRect().bottom, ruleEl.hidden ? 0 : ruleEl.getBoundingClientRect().bottom) + 6;
-    const bot = (rp ? replayEl.children[1].getBoundingClientRect().top : grabBtn.hidden ? H : grabBtn.getBoundingClientRect().top) - 8;
+    const rp = phase === 'replay', fc = phase === 'fence', top = (rp ? replayEl.firstChild.getBoundingClientRect().bottom : fc ? 0 : hudEl.getBoundingClientRect().bottom) + 6;
+    const bot = (rp ? replayEl.children[1].getBoundingClientRect().top : Math.min(grabBtn.hidden ? H : grabBtn.getBoundingClientRect().top, ruleEl.hidden || fc ? H : ruleEl.getBoundingClientRect().top)) - 8;
     const below = !off && kyHead - h - 10 < top, x = clamp(kx - w / 2, 8, W - w - 8), y = clamp(off ? bot - h : below ? kyFoot + 12 : kyHead - h - 10, top, bot - h);
     bubbleEl.classList.toggle('below', below);
     bubbleIn.style.setProperty('--tx', clamp(kx - x, 18, w - 18) + 'px');
@@ -1913,7 +1937,7 @@
     ruleFill.style.width = '100%';
     ruleEl.hidden = false;
     S.chime();
-    say('rule_' + r.id);
+    say('rule');
   }
   function endRule(announce) {
     if (is('giant')) setBall(1);
@@ -1940,8 +1964,9 @@
   // The start and end screens: the kid's age is picked on the way in, and an age button starts the match (the last one picked is lit)
   const recText = a => { const r = recOf(a); return r.w + r.l ? `Won ${r.w}, lost ${r.l}` : 'Not played yet'; };
   function overlay(title, html, fn) {
-    phase = 'overlay';
+    phase = 'overlay'; ko = null;
     banner.hidden = bubbleEl.hidden = true;
+    disarm();
     endRule(false);
     document.getElementById('ovTitle').textContent = title;
     document.getElementById('ovText').innerHTML = html;
@@ -1959,33 +1984,57 @@
     btns.find(b => b.classList.contains('on')).focus();
   }
 
-  function begin() { ruleT = rnd(20, 35) * K.rules; idleT = rnd(8, 14); dogT = rnd(45, 75); playT = 0; sayCd = 0; phase = 'play'; S.whistle(); }
+  // Kick-off: players are set, "Ready...", then GO and the whistle. The side that conceded kicks off (Red the first time) and stands close to the ball.
+  function readyGo(side) {
+    ko = { side, t: 0, idle: 0, said: false };
+    const kp = players[side === 'red' ? 0 : 1];
+    kp.mesh.position.z = TEAMS[kp.team].kickoff / 2;
+    phase = 'ready';
+    banner.textContent = 'Ready…'; banner.hidden = false;
+  }
+  function koStep(dt) {   // GO, then wait for the first touch: if Red sits on the ball the kid is let go after a few seconds
+    if (ko.t < READY_T) {
+      if ((ko.t += dt) >= READY_T) { phase = 'play'; banner.textContent = 'GO!'; bannerT = 0.5; S.whistle(); }
+      return;
+    }
+    const bp = ball.position;
+    if (Math.hypot(bp.x, bp.z) > 0.05 || ballV.x || ballV.z) {   // touched: play on (the kid doesn't blast it straight away)
+      if (ko.side === 'blue') kid.cd.shot = Math.max(kid.cd.shot, 0.6);
+      ko = null;
+      return;
+    }
+    ko.idle += dt;
+    if (ko.side === 'red' && ko.idle > 1.5 && !ko.said) { ko.said = true; toast('Your kick-off: tap the ball!', 2000); }
+    if (ko.side === 'red' && ko.idle > 3.5) { say('koWait'); ko = null; }
+  }
+  function begin() { ruleT = rnd(20, 35) * K.rules; idleT = rnd(8, 14); dogT = rnd(45, 75); playT = 0; sayCd = 0; readyGo('red'); }
   function restart() { score.red = score.blue = 0; showScore(); kickOff(true); begin(); }
 
   function newGame() {
     score.red = score.blue = 0;
     showScore();
     kickOff(true);
-    overlay('Kickabout', `<ul>
-      <li><b>Hold</b> your finger down and your red player runs to it.</li>
-      <li><b>Tap</b> near the ball to kick it there (tap the blue goal to shoot). <b>Flick</b> to chip it over the kid!</li>
-      <li>Next to a goal? <b>Grab goal</b> and push it about: hide yours, block theirs!</li>
-      <li>First to ${WIN}. The kid makes up rules (for you both), and things happen in a garden...</li></ul>`, begin);
+    overlay('Kickabout', `<p class="lead">You're <b>RED</b> at the bottom. Score in the <b class="bl">BLUE</b> net at the top.</p><ul>
+      <li><b>Hold</b> to run. <b>Tap</b> to kick. <b>Flick</b> to chip.</li>
+      <li>Next to a net? <b>Grab</b> it and push it about.</li>
+      <li>First to ${WIN}. The kid makes up rules...</li></ul>`, begin);
   }
 
   function goal(team) {
     const pts = is('double') ? 2 : 1, byDog = dog.has;   // the ball was in Biscuit's mouth: it counts for whoever was attacking that goal
     phase = 'goal';   // before the drops below, so letting go of a net is silent
     goalT = T; rpGoal = goals.find(g => g.owner !== team); rpSay = byDog ? 'rpDog' : team === 'blue' ? 'rpKid' : 'rpRed';
+    const carried = !!rpGoal.carrier;   // a net hauled over the ball
     dogDrop();
     if (is('nextwins') || teaOn) decided = team;
     teaEnd = teaOn; teaOn = false;
     if (is('double') || is('nextwins') || is('tea')) endRule(false);   // rules with no timer last until the next goal
     score[team] += pts;
-    scorer = team; shotChk = 0;
+    scorer = team; shotChk = 0; bannerT = 0;
     showScore();
     players.forEach(p => { drop(p); p.target = null; });
-    pauseT = 1.6;
+    rpWant = byDog || carried || !!lastTouch || !!(decided || score.red >= WIN || score.blue >= WIN);   // replays only for the special ones: Biscuit's, a net pushed over the ball, a chip or a header, the match winner
+    pauseT = rpWant ? 1.6 : 1.3;
     S.swish();
     S[team === 'red' ? 'cheer' : 'toot'](0.25);   // just after the swish
     banner.innerHTML = `Goal!<small${byDog ? ' style="font-size:21px"' : ''}>${byDog ? `Biscuit scored for ${team === 'red' ? 'you' : 'the kid'}${decided ? ' and wins' : ''}!` : `${TEAMS[team].name} scores${pts > 1 ? ' double!' : decided ? ' and wins!' : ''}`}</small>`;
@@ -2015,15 +2064,22 @@
       return overlay(w === 'red' ? 'You win!' : 'The kid wins!', `${tea ? 'Tea time! ' : ''}${w === 'red' ? `Nice one. You've beaten the ${age}-year-old ${times}.` : `The ${age}-year-old has beaten you ${times}. Rematch?`}<br><span class="kidsays">${pick(x && Math.random() < 0.5 ? x : ev.lines)}</span>`, restart);
     }
     kickOff(false);
-    phase = 'play';
-    S.whistle();
+    readyGo(scorer === 'red' ? 'blue' : 'red');   // the side that conceded kicks off
   }
 
-  document.getElementById('newgame').addEventListener('click', newGame);
+  // Mid-match, New game asks first: the first tap turns the button into "Sure?" for 3 s, the second one resets
+  const newBtn = document.getElementById('newgame');
+  let sureT = 0;
+  function disarm() { clearTimeout(sureT); newBtn.textContent = 'New game'; sureT = 0; }
+  newBtn.addEventListener('click', () => {
+    if (phase === 'overlay' || (score.red + score.blue === 0 && playT < 10) || sureT) { disarm(); return newGame(); }
+    newBtn.textContent = 'Sure?';
+    sureT = setTimeout(disarm, 3000);
+  });
 
   // ---- Grab / Drop button: shows when Red is near a goal nobody is holding, or is holding one ----
   const grabBtn = document.getElementById('grab');
-  let grabGoal = null;
+  let grabGoal = null, hinted = false;
   function updateGrab() {
     const me = players[0], pp = me.mesh.position, noTouch = is('notouch');
     grabGoal = null;
@@ -2038,6 +2094,12 @@
         }
         if (grabGoal) label = noTouch ? 'No touching the nets!' : 'Grab goal';
       }
+    }
+    if (grabGoal && !noTouch && !hinted) {   // the first time you are near a net: pulse the button once per session and say what it is for
+      hinted = true;
+      grabBtn.classList.add('hint');
+      setTimeout(() => grabBtn.classList.remove('hint'), 3600);
+      toast('Grab it! Hide your goal or block theirs', 3400, true);
     }
     grabBtn.hidden = !label;
     grabBtn.disabled = noTouch && label !== 'Drop';
@@ -2072,7 +2134,7 @@
   }
 
   canvas.addEventListener('pointerdown', e => {
-    if (phase !== 'play' || gesture || !pointerToGround(e)) return;
+    if ((phase !== 'play' && phase !== 'fence') || gesture || !pointerToGround(e)) return;   // (during a fence stoppage you can still run about)
     e.preventDefault();
     gesture = { id: e.pointerId, t0: performance.now(), sx: e.clientX, sy: e.clientY, moved: false, x: hit.x, z: hit.z };
     players[0].target = { x: hit.x, z: hit.z, hold: true };
@@ -2083,7 +2145,7 @@
   canvas.addEventListener('pointermove', e => {
     if (!gesture || e.pointerId !== gesture.id || !pointerToGround(e)) return;
     if (Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy) > TAP_PX) gesture.moved = true;
-    if (phase === 'play' && !players[0].target) players[0].target = { hold: true };   // still holding after a goal or a stoppage
+    if ((phase === 'play' || phase === 'fence') && !players[0].target) players[0].target = { hold: true };   // still holding after a goal or a kick-off
     if (players[0].target) { players[0].target.x = hit.x; players[0].target.z = hit.z; }
   });
 
@@ -2093,7 +2155,7 @@
     const me = players[0], up = e.type === 'pointerup', ms = performance.now() - gesture.t0, len = Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy);
     const tap = up && !gesture.moved && ms < TAP_MS, flick = up && !tap && ms < FLICK_MS && len > FLICK_PX && pointerToGround(e);
     me.target = null;
-    if (tap && phase === 'play' && !kick(me, gesture.x, gesture.z)) me.target = { x: gesture.x, z: gesture.z };
+    if (tap && (phase === 'fence' || (phase === 'play' && !kick(me, gesture.x, gesture.z)))) me.target = { x: gesture.x, z: gesture.z };
     else if (flick && phase === 'play') {   // the swipe's direction on the ground, and how far it goes from how long and how fast it was
       const ex = hit.x, ez = hit.z, dx = ex - gesture.x, dz = ez - gesture.z, L = Math.hypot(dx, dz) || 1, bp = ball.position;
       const D = 8 + 17 * (0.6 * clamp((len - FLICK_PX) / 200, 0, 1) + 0.4 * clamp(len / ms / 2.5, 0, 1));
@@ -2114,6 +2176,10 @@
   );
   marker.rotation.x = -Math.PI / 2;
   scene.add(marker);
+  // The kick-off circle: shown until the ball is touched
+  const kring = new THREE.Mesh(new THREE.RingGeometry(KO_R - 0.12, KO_R, 64), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, depthWrite: false }));
+  kring.rotation.x = -Math.PI / 2; kring.position.y = 0.035; kring.visible = false;
+  scene.add(kring);
 
   // ---- Instant replay: every ~1/60 s of play, the transform of every animated node (and a few visibility flags) goes into a ring buffer of
   // typed arrays. After a goal the last few seconds are played back in slow motion from a low TV camera; the live game doesn't advance meanwhile. ----
@@ -2240,8 +2306,10 @@
   function frame(dt) {
     if (phase === 'overlay') return;
     T += dt;
-    if (phase === 'goal' && (pauseT -= dt) <= 0) return startReplay();
-    if (phase === 'play') { playT += dt; fenceCd -= dt; kid.update(dt); chatter(dt); }
+    if (phase === 'goal' && (pauseT -= dt) <= 0) return rpWant ? startReplay() : afterGoal();
+    if (bannerT > 0 && (bannerT -= dt) <= 0 && phase === 'play') banner.hidden = true;
+    if (ko) koStep(dt);
+    if (phase === 'play') { playT += dt; fenceCd -= dt; if (ko && ko.side === 'red') players[1].target = null; else kid.update(dt); chatter(dt); }
     if (phase === 'fence') fenceStep(dt);
     else dogAI(dt);
     if (phase === 'goal' && kid.celeb) { const c = kid.celeb; c.a += dt * 2.6; players[1].target = fixTarget(c.x + Math.cos(c.a) * 3, c.z + Math.sin(c.a) * 3, PLAYER_R); }   // aeroplane lap
@@ -2254,6 +2322,7 @@
     const bp = ball.position, over = !fence || fence.t >= 1.9;   // not while the ball is over the fence
     const gy = Math.hypot(bp.x - OBST[3].x, bp.z - OBST[3].z) < OBST[3].r ? 0.36 : Math.abs(bp.x - OBST[2].x) < OBST[2].hx && Math.abs(bp.z - OBST[2].z) < OBST[2].hz ? 0.42 : 0.03, up = Math.max(0, bp.y - BALL_R);
     ring.visible = phase !== 'replay' && over;
+    kring.visible = !!ko && phase !== 'replay';
     ring.position.set(bp.x, gy, bp.z);
     const pulse = reduceMotion ? 1 : 1 + 0.12 * Math.sin(clock.elapsedTime * 4);
     ring.scale.set(pulse * BALL_R / BALL0, pulse * BALL_R / BALL0, 1);
