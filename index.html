@@ -79,13 +79,14 @@
   .grab[hidden], .overlay[hidden], .banner[hidden], .bubble[hidden], .rule[hidden] { display: none; }
   .hud { z-index: 2; }  /* keep score and New game usable over the prompts */
   .overlay {
-    position: fixed; inset: 0; display: grid; place-items: center;
+    position: fixed; inset: 0; display: grid; place-items: center; overflow-y: auto;
     padding: 16px; background: rgba(10, 22, 15, 0.9); text-align: center;
   }
+  .overlay > div { margin: auto; padding-top: 52px; }   /* clear of the HUD; scrolls rather than clips on a short screen */
   .overlay h1 { margin: 0 0 8px; font-weight: 800; font-size: 40px; letter-spacing: 0.06em; text-transform: uppercase; }
   .ovtext { margin: 0 0 24px; font-size: 20px; color: var(--hud-muted); }
   .ovtext ul { margin: 0 auto; padding-left: 20px; max-width: 340px; text-align: left; font-size: 19px; line-height: 1.25; }
-  .ovtext li { margin-bottom: 8px; }
+  .ovtext li { margin-bottom: 6px; }
   .ovtext b { color: var(--hud-fg); }
   .banner {
     position: fixed; left: 0; right: 0; top: 28%; text-align: center; pointer-events: none;
@@ -130,12 +131,34 @@
   .rbar.top { top: 0; }
   .rbar.bot { bottom: 0; display: flex; align-items: center; justify-content: space-between; box-sizing: border-box; padding: 0 16px; }
   .rbar span { color: var(--hud-muted); font-size: 16px; letter-spacing: 0.08em; text-transform: uppercase; }
+  #rskip { min-height: 46px; padding: 0 26px; background: var(--accent); color: var(--accent-ink); font-size: 24px; font-weight: 800; box-shadow: 0 0 0 3px rgba(255, 210, 63, 0.35); }
   .rbadge { position: absolute; right: 14px; top: calc(var(--bar) + 12px); display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px; border-radius: 4px; background: rgba(0, 0, 0, 0.65); font-weight: 800; font-size: 22px; letter-spacing: 0.14em; }
   .rbadge i { width: 14px; height: 14px; border-radius: 50%; background: #ff2d2d; animation: blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .rbar { transition: none; } .rbadge i { animation: none; } }
-  .choices { display: flex; flex-direction: column; gap: 12px; width: min(320px, 100%); margin: 0 auto; }
-  .choices button { min-height: 56px; font-size: 22px; background: var(--accent); color: var(--accent-ink); }
+  .choices { display: flex; flex-direction: column; gap: 10px; width: min(330px, 100%); margin: 0 auto; }
+  .choices h2 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap; text-transform: uppercase; }
+  .choices p { margin: -6px 0 0; font-size: 15px; color: var(--hud-muted); letter-spacing: 0.04em; text-transform: uppercase; }
+  /* The three age buttons: big number, a line of flavour, and the record; the last one picked is lit up */
+  .age { display: grid; grid-template-columns: 52px 1fr; align-items: center; column-gap: 12px; min-height: 64px; padding: 6px 14px; text-align: left; text-transform: none; letter-spacing: 0.02em; background: var(--hud-bg); color: var(--hud-fg); box-shadow: inset 0 0 0 2px rgba(238, 243, 232, 0.25); }
+  .age b { grid-row: span 2; font-size: 46px; line-height: 1; font-weight: 800; text-align: center; }
+  .age span { font-size: 18px; font-weight: 600; line-height: 1.1; }
+  .age small { font-size: 14px; color: var(--hud-muted); line-height: 1.2; }
+  .age.on { background: var(--accent); color: var(--accent-ink); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); }
+  .age.on small { color: rgba(27, 22, 0, 0.75); }
+  @media (max-height: 700px) {
+    .overlay > div { padding-top: 46px; }
+    .overlay h1 { font-size: 32px; margin-bottom: 4px; }
+    .ovtext { font-size: 17px; margin-bottom: 12px; }
+    .ovtext ul { font-size: 16px; line-height: 1.2; }
+    .ovtext li { margin-bottom: 4px; }
+    .choices { gap: 8px; }
+    .choices h2 { font-size: 22px; }
+    .age { min-height: 54px; padding: 4px 12px; }
+    .age b { font-size: 38px; }
+    .age span { font-size: 16px; }
+    .age small { font-size: 13px; }
+  }
   .error {
     position: fixed; inset: 0; display: grid; place-items: center;
     padding: 0 16px; text-align: center; font-size: 18px; color: var(--hud-muted);
@@ -156,7 +179,7 @@
 <div class="bubble" id="bubble" hidden><b></b></div>
 <div class="toast" id="toast" hidden></div>
 <button class="grab" id="grab" type="button" hidden>Grab goal</button>
-<div class="replay" id="replay"><div class="rbar top"></div><div class="rbar bot"><span>Tap to skip</span><button id="rskip" type="button">Skip</button></div><div class="rbadge"><i></i>REPLAY</div></div>
+<div class="replay" id="replay"><div class="rbar top"></div><div class="rbar bot"><span>Tap anywhere to skip</span><button id="rskip" type="button">Skip</button></div><div class="rbadge"><i></i>REPLAY</div></div>
 <div class="overlay" id="overlay" hidden><div><h1 id="ovTitle"></h1><div class="ovtext" id="ovText"></div><div class="choices" id="ovButtons"></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -668,7 +691,7 @@
 
   // ---- Teams and players: one each ----
   const PLAYER_R = 1.1;
-  const RUN = 10, KID_RUN = 8.5, CARRY_K = 0.6, ACCEL = 70;   // top speeds (m/s), carrying speed factor, acceleration (m/s^2)
+  const RUN = 10, CARRY_K = 0.6, ACCEL = 70;   // top speeds (m/s), carrying speed factor, acceleration (m/s^2)
   const TURN = 3, CARRY_D = PLAYER_R - (-GOAL_DEPTH / 2);     // goal turning speed (rad/s); player-to-goal distance while pushing it from behind
   const KICK = 28, BALL_DRAG = 1.2, PUSH = 1.2;               // a kick rolls KICK / BALL_DRAG = ~23 m; a runner sends the ball off at PUSH x closing speed
   const KICK_RANGE = 2.5, KICK_CD = 0.35, GRAB_R = 5;         // max gap to the ball for a kick (m); max distance to a goal's centre to grab it
@@ -679,11 +702,33 @@
     blue: { name: 'Blue', color: TEAM_COL.blue, kickoff: -6 },   // own half -z, scores in Red's goal
   };
 
+  // ---- How old is the kid? One row per age, the whole difficulty in one place (6 is the tuned baseline). Multipliers are on the 6-year-old's numbers.
+  // run: top speed (m/s); react: x thinking and wind-up time; distract: chance of zoning out at each look; spread / wild / wildErr: shot aim error (rad), how often a shot goes wild, and how wild;
+  // chip / silly: x how often it chips, and has a daft chip at the fence; range: how far out it shoots (m); defend: x how often it drags its own net out of a shot's way; cheek: x how often it hides yours;
+  // rules: x the gap between made-up rules; size: x the kid's height. Keeper rule: keepRun speed, read: chance it guesses the shot's side, lunge: how far it lunges (m), keepReact: s before it commits,
+  // back: how far off its line it stands (m, less for a lob), jump: how high it can reach (m). ----
+  const AGES = {
+    4: { name: 'distracted, cheats a LOT', run: 6.6, react: 1.8, distract: 0.12, spread: 0.14, wild: 0.5, wildErr: 0.6, chip: 0.3, silly: 2, range: 14, defend: 1.4, cheek: 1.8, rules: 0.65, size: 0.88,
+      keepRun: 3.6, swat: 0.3, read: 0.3, lunge: 2.4, keepReact: 0.3, back: 3.6, jump: 1.9 },
+    6: { name: 'the real deal', run: 8.5, react: 1, distract: 0.04, spread: 0.07, wild: 0.3, wildErr: 0.35, chip: 1, silly: 1, range: 20, defend: 1, cheek: 1, rules: 1, size: 1,
+      keepRun: 4.7, swat: 0.5, read: 0.4, lunge: 2, keepReact: 0.2, back: 3.6, jump: 2.5 },
+    8: { name: 'quick feet, no mercy', run: 9.4, react: 0.6, distract: 0.015, spread: 0.03, wild: 0.12, wildErr: 0.25, chip: 1.3, silly: 0.2, range: 24, defend: 1, cheek: 0.4, rules: 1.5, size: 1.14,
+      keepRun: 5.6, swat: 0.6, read: 0.55, lunge: 1.8, keepReact: 0.1, back: 3.6, jump: 3 },
+  };
+  let age = 6, K = AGES[6], rec = {};   // the kid's age and its row; wins and losses per age: { 4: { w, l }, ... }
+  try {   // storage can be blocked: the kid is 6 and the record empty
+    const a = +localStorage.getItem('kickabout-age'), r = JSON.parse(localStorage.getItem('kickabout-records'));
+    if (AGES[a]) { age = a; K = AGES[a]; }
+    if (r && typeof r === 'object') rec = r;
+  } catch (e) {}
+  const recOf = a => ({ w: +(rec[a] && rec[a].w) || 0, l: +(rec[a] && rec[a].l) || 0 });
+  const remember = () => { try { localStorage.setItem('kickabout-age', age); localStorage.setItem('kickabout-records', JSON.stringify(rec)); } catch (e) {} };
+
   // ---- The kid's voice: edit freely. p = chance it speaks up per event; force skips the cooldown; ms = how long the bubble stays;
   // sulk / cocky lines are mixed in when it is losing / winning by 2+. ----
   const SAY = {
-    kidScores: { force: 1, lines: ['GOOOAL!', 'Did you SEE that?!', "I'm the best in the world!", 'Easy peasy!'], cocky: ['Too easy!', 'Is that all you\'ve got?'] },
-    redScores: { force: 1, lines: ["That doesn't count!", "I wasn't ready!", 'Not fair!', '...fine, it counts.', 'You cheated!'], sulk: ['Not fair! Not fair!', "I'm telling Mummy!", "I'm not playing anymore!"], cocky: ['I let you have that one!', 'Lucky!'] },
+    kidScores: { force: 1, lines: ['GOOOAL!', 'Did you SEE that?!', "I'm the best in the world!", 'Easy peasy!'], cocky: ['Too easy!', 'Is that all you\'ve got?'], a4: ["I'm FOUR!", 'My turn!', 'I did a goal!'], a8: ['Too easy.', 'Get good, Dad!'] },
+    redScores: { force: 1, lines: ["That doesn't count!", "I wasn't ready!", 'Not fair!', '...fine, it counts.', 'You cheated!'], sulk: ['Not fair! Not fair!', "I'm telling Mummy!", "I'm not playing anymore!"], cocky: ['I let you have that one!', 'Lucky!'], a4: ["But I'm only FOUR!", 'My turn!'], a8: ['Lucky.', "Beginner's luck."] },
     kidGrabOwn: { p: 0.6, lines: ['My goal lives here now!', "Can't score now!", "It's a secret goal!"] },
     kidGrabYours: { p: 0.6, lines: ["Your goal's going on holiday!", "Where's your goal gone?", 'Oops, it moved!'] },
     redGrab: { p: 0.7, lines: ['Hey! Put it back!', "That's cheating!", 'Oi! No moving!'] },
@@ -691,7 +736,8 @@
     fetched: { force: 1, lines: ["I'll get it!", 'Wait, I got it!'] },
     fetchedPool: { force: 1, lines: ["Ball's in the pond!", 'The pool ate it!'] },
     miss: { p: 0.8, lines: ['The wind did that.', 'It hit a bump!', 'That was a practice one.'] },
-    idle: { p: 0.7, lines: ['Daddy, watch this!', "I'm Messi!", 'Five more minutes!', 'Can we have ice cream after?'], sulk: ['This game is rubbish!', 'I want a different ball!'], cocky: ["I'm SO good at this!", 'Ronaldo who?', 'Is that all you\'ve got?'] },
+    idle: { p: 0.7, lines: ['Daddy, watch this!', "I'm Messi!", 'Five more minutes!', 'Can we have ice cream after?'], sulk: ['This game is rubbish!', 'I want a different ball!'], cocky: ["I'm SO good at this!", 'Ronaldo who?', 'Is that all you\'ve got?'],
+      a4: ["I'm FOUR!", 'My turn!', 'I need a wee!'], a8: ['Too easy.', 'Get good, Dad!', 'Is that your best?'] },
     ruleEnd: { force: 1, lines: ["OK that rule's finished.", "That rule's all done.", 'Rule over! Now another one!'] },
     rule_double: { force: 1, ms: 2600, lines: ["New rule! Next goal's worth DOUBLE!"] },
     rule_nextwins: { force: 1, ms: 2600, lines: ['New rule! Next goal WINS!'] },
@@ -707,8 +753,8 @@
     mum: { force: 1, ms: 2800, lines: ["Tea's ready!"] },
     teaWins: { lines: ['I WIN! Now tea!', 'Winner picks pudding!'] },
     teaLoses: { lines: ["But I wasn't finished!", 'Five more minutes!', "That's not fair, Mum called!"] },
-    kidWins: { lines: ['I WIN! I WIN!', "I'm the champion!", 'Told you I was the best!'] },
-    kidLoses: { lines: ['Best of seven?!', 'That was just practice!', 'Again, again!'] },
+    kidWins: { lines: ['I WIN! I WIN!', "I'm the champion!", 'Told you I was the best!'], a4: ["I'm FOUR and I WIN!"], a8: ['Too easy.', 'Get good, Dad!'] },
+    kidLoses: { lines: ['Best of seven?!', 'That was just practice!', 'Again, again!'], a4: ['My turn again!', "I'm only FOUR!"], a8: ['That was a warm-up.', 'Best of nine?!'] },
     rpKid: { force: 1, ms: 1500, lines: ['Look at THAT!', 'Again! Again!', "That's going on telly!"] },   // commentary at the end of the instant replay
     rpRed: { force: 1, ms: 1500, lines: ['That was offside!', "I wasn't looking!"] },
     rpDog: { force: 1, ms: 1500, lines: ['BISCUIT!!'] },
@@ -902,9 +948,19 @@
     const rig = makeChar(CHARS[team]), mesh = rig.root;
     scene.add(mesh);
     const hb = team === 'red' ? 3.4 : 2.0;   // body height for the ball: it bounces off the top of the head; kicks reach 0.9 of it (the kid is lower)
-    return { mesh, rig, team, hb, reach: hb * 0.9, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : KID_RUN,
+    return { mesh, rig, team, hb, reach: hb * 0.9, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : K.run,
       fx: { t: 0, ph: 0, amp: 0, face: 0, kick: 0, look: 0, lookA: 0, stag: 0, stagD: 1, pose: null } };
   });
+
+  // The kid's age: its height (the same rig scaled, and its head for the ball), and the AGES row everything else reads
+  const rigScale = CHARS.blue.s * CHARS.blue.k, kidRig = players[1].rig, kidTop = kidRig.top;
+  function setAge(a) {
+    age = a; K = AGES[a];
+    kidRig.rig.scale.setScalar(rigScale * K.size);
+    kidRig.top = kidTop * K.size;
+    players[1].hb = 2.0 * K.size; players[1].reach = players[1].hb * 0.9; players[1].speed = K.run;
+  }
+  setAge(age);
 
   // ---- Procedural animation: run cycle, idle breathing, carrying, kick, stagger, and timed poses (sit, stamp, cheer...) ----
   const KICK_T = 0.32, lerp = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
@@ -1341,7 +1397,7 @@
   function makeKid(p, other) {
     const me = p.team, s = me === 'blue' ? -1 : 1;      // s: sign of z at the kid's own end
     const own = goals.find(g => g.owner === me), opp = goals.find(g => g.owner !== me);
-    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45) }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, g: null, legs: [], chase: false, had: false, legT: 0 };
+    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45) }, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0 };
     // Heads for a spot, steering round the clutter. Carrying a goal it goes straight in the last stretch: the spot may be hard against something on purpose
     const to = (x, z) => {
       const pp = p.mesh.position, rad = p.carry ? 2.6 : PLAYER_R + 0.3, t = p.carry ? { x, z } : fixTarget(x, z, rad);
@@ -1364,7 +1420,7 @@
     }
     k.cancel = () => { if (k.state === 'haul') endHaul(); };
     k.reset = () => {
-      k.state = 'attack'; k.pause = 0.8; k.shotIn = -1; k.had = false; k.stuck = 0; k.jam = 0; k.back = 0; k.bd = Infinity; k.charge = 0;
+      k.state = 'attack'; k.pause = 0.8 * K.react; k.shotIn = -1; k.had = false; k.stuck = 0; k.jam = 0; k.back = 0; k.bd = Infinity; k.charge = 0;
     };
 
     function startHaul(g, legs, chase) { Object.assign(k, { state: 'haul', t: 0, g, legs, chase: !!chase, had: false, legT: 0 }); }
@@ -1378,7 +1434,7 @@
     function endHaul(dizzy) {
       drop(p);
       k.state = 'attack'; k.had = false;
-      k.pause = dizzy ? rnd(0.6, 1) : rnd(0.2, 0.6);
+      k.pause = (dizzy ? rnd(0.6, 1) : rnd(0.2, 0.6)) * K.react;
     }
 
     function attack() {
@@ -1392,8 +1448,8 @@
       else to(b.x - gx * 3 + gz * Math.sign(side || 1) * 3.5, b.z - gz * 3 - gx * Math.sign(side || 1) * 3.5);   // in front of it: swing round
       // shoot: in reach, goal mouth open to the ball, not too far
       const gap = Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R;
-      if (k.cd.shot <= 0 && k.shotIn < 0 && gap < 2 && Math.hypot(m.x - bp.x, m.z - bp.z) < 20 && open(opp, bp.x, bp.z)
-        && (bp.x - pp.x) * (m.x - bp.x) + (bp.z - pp.z) * (m.z - bp.z) > 0) k.shotIn = rnd(0.05, 0.2);
+      if (k.cd.shot <= 0 && k.shotIn < 0 && gap < 2 && Math.hypot(m.x - bp.x, m.z - bp.z) < K.range && open(opp, bp.x, bp.z)
+        && (bp.x - pp.x) * (m.x - bp.x) + (bp.z - pp.z) * (m.z - bp.z) > 0) k.shotIn = rnd(0.05, 0.2) * K.react;
     }
 
     // Usually a drive. Over Red when he stands in the way, from a distance now and then, and every so often a daft over-ambitious chip at the side fence.
@@ -1402,38 +1458,43 @@
       const dm = Math.hypot(a.x - bp.x, a.z - bp.z) || 1, ux = (a.x - bp.x) / dm, uz = (a.z - bp.z) / dm, rx = pp.x - bp.x, rz = pp.z - bp.z, along = rx * ux + rz * uz;
       const wall = along > 1.5 && along < dm - 1 && Math.abs(rx * uz - rz * ux) < 3.5;   // Red is between the ball and the net
       let tx = a.x, tz = a.z, chip = false;
-      if (k.cd.silly <= 0 && Math.random() < 0.3) { k.cd.silly = rnd(40, 70); chip = true; tx = bp.x + (bp.x > 0 ? -24 : 24); tz = bp.z; }
-      else if (dm > 11 && Math.random() < (wall ? 0.7 : dm > 15 ? 0.3 : 0)) { chip = true; tx = bp.x + ux * (dm - 2.5) / LAND_K; tz = bp.z + uz * (dm - 2.5) / LAND_K; }   // lands just short and bounces in
-      const err = Math.random() < 0.3 ? rnd(-0.35, 0.35) : rnd(-0.07, 0.07), c = Math.cos(err), sn = Math.sin(err);
+      if (k.cd.silly <= 0 && Math.random() < 0.3 * K.silly) { k.cd.silly = rnd(40, 70) / K.silly; chip = true; tx = bp.x + (bp.x > 0 ? -24 : 24); tz = bp.z; }
+      else if (dm > 11 && Math.random() < (wall ? 0.7 : dm > 15 ? 0.3 : 0) * K.chip) { chip = true; tx = bp.x + ux * (dm - 2.5) / LAND_K; tz = bp.z + uz * (dm - 2.5) / LAND_K; }   // lands just short and bounces in
+      const err = Math.random() < K.wild ? rnd(-K.wildErr, K.wildErr) : rnd(-K.spread, K.spread), c = Math.cos(err), sn = Math.sin(err);
       const dx = tx - bp.x, dz = tz - bp.z;
       if (kick(p, bp.x + dx * c - dz * sn, bp.z + dx * sn + dz * c, chip)) shotChk = 1.6;   // if nothing came of it, blame the wind
     }
 
-    // "I'm in goal!": stand in front of its own net, shuffle along the line after a slow ball, rush out to bat it away, and guess a side (often wrong) when it's shot
-    function keep() {
-      const b = k.seen, bp = ball.position, pp = p.mesh.position, mw = toWorld(own, 0, MOUTH), l = toLocal(own, b.x, b.z), slow = Math.hypot(ballV.x, ballV.z) < 6 && bp.y < BALL_R + 0.5;   // a ball in the air or bouncing isn't slow: no rushing out to it
-      p.speed = 4.7;
-      if (slow) k.dive = null;
-      else if (k.dive == null) k.dive = (Math.random() < 0.5 ? 1 : -1) * 2;   // lunges to one side
+    // "I'm in goal!": stand in front of its own net, shuffle along the line after a slow ball, rush out to bat it away, and guess a side (often wrong) when it's shot.
+    // A lob makes it step back to its line, and it can jump for a ball in the air (see AGES).
+    function keep(dt) {
+      const b = k.seen, bp = ball.position, pp = p.mesh.position, mw = toWorld(own, 0, MOUTH), l = toLocal(own, b.x, b.z);
+      const fly = bp.y > BALL_R + 0.5 || ballV.y > 2, slow = Math.hypot(ballV.x, ballV.z) < 6 && !fly;
+      p.speed = K.keepRun; p.reach = K.jump;
+      if (slow) { k.dive = null; k.diveT = 0; }
+      else if (k.dive == null && (k.diveT += dt) >= K.keepReact && !fly) {   // a shot along the ground: after a moment it commits, and guesses the side that it's heading for (or not)
+        const c = Math.cos(own.mesh.rotation.y), sn = Math.sin(own.mesh.rotation.y), lb = toLocal(own, bp.x, bp.z), vx = ballV.x * c - ballV.z * sn, vz = ballV.x * sn + ballV.z * c, t = (MOUTH - K.back - lb.z) / vz;
+        if (vz > 0 && t > 0 && t < 1.5) { const x = lb.x + vx * t; k.dive = (Math.random() < K.read ? Math.sign(x) || 1 : -(Math.sign(x) || 1)) * K.lunge; }
+      }
       if (slow && Math.hypot(b.x - mw.x, b.z - mw.z) < 7) to(b.x, b.z);
-      else { const q = toWorld(own, k.dive ?? clamp(l.x, -1.5, 1.5), MOUTH - 3.6); to(q.x, q.z); }
-      if (Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R < 0.5 && bp.y < BALL_R + 0.3) kick(p, rnd(-8, 8), 0);   // only balls along the ground: a lob, or a bouncing ball, gets past its hands
+      else { const q = toWorld(own, fly ? clamp(l.x, -2.2, 2.2) : k.dive ?? clamp(l.x, -1.5, 1.5), MOUTH - (fly ? K.back * 0.4 : K.back)); to(q.x, q.z); }
+      if (Math.hypot(bp.x - pp.x, bp.z - pp.z) - PLAYER_R - BALL_R < K.swat && bp.y < K.jump) kick(p, rnd(-8, 8), 0);
     }
 
     // Looks around every so often and may switch to something else
     function decide() {
       const bp = ball.position, pp = other.mesh.position;
-      if (Math.random() < 0.04) { k.pause = rnd(0.4, 0.9); return; }                 // distracted
+      if (Math.random() < K.distract) { k.pause = rnd(0.4, 0.9) * Math.max(1, K.react); return; }                 // distracted
       const og = own.mesh.position, mw = toWorld(own, 0, MOUTH);
       const dm = Math.hypot(mw.x - bp.x, mw.z - bp.z) || 1, vt = (ballV.x * (mw.x - bp.x) + ballV.z * (mw.z - bp.z)) / dm;
       const shot = vt > 8 && dm < 22 && open(own, bp.x, bp.z);
       const lurk = dm < 11 && Math.hypot(pp.x - bp.x, pp.z - bp.z) < 6 && open(own, bp.x, bp.z);
-      if ((shot || lurk) && !own.carrier && k.cd.defend <= 0 && Math.random() < (shot ? 0.45 : 0.6)) {
+      if ((shot || lurk) && !own.carrier && k.cd.defend <= 0 && Math.random() < (shot ? 0.45 : 0.6) * K.defend) {
         // Drag it out of the way (sideways or up against a fence, whichever side the shed isn't). The mouth turns to face where it's pushed.
         const away = bp.x > og.x ? -1 : 1, all = dodgeSpots(s), far = all.filter(sp => Math.sign(sp.x) === away), pool = far.length ? far : all;
         if (pool.length) {
           park(own, pool[Math.floor(Math.random() * pool.length)]);
-          k.cd.defend = rnd(6, 10); k.cd.tidy = rnd(4, 6);
+          k.cd.defend = rnd(6, 10) / K.defend; k.cd.tidy = rnd(4, 6);
           return;
         }
       }
@@ -1448,8 +1509,8 @@
         return;
       }
       const sulk = mood() === 'sulk';   // sulking: more cheeky goal moves
-      if (k.cd.cheek <= 0 && !opp.carrier && bp.z * s < 6 && Math.random() < (sulk ? 0.4 : 0.25)) {
-        k.cd.cheek = rnd(18, 30) * (sulk ? 0.6 : 1); k.cd.fix = rnd(10, 15);
+      if (k.cd.cheek <= 0 && !opp.carrier && bp.z * s < 6 && Math.random() < (sulk ? 0.4 : 0.25) * K.cheek) {
+        k.cd.cheek = rnd(18, 30) * (sulk ? 0.6 : 1) / K.cheek; k.cd.fix = rnd(10, 15);
         const still = Math.hypot(ballV.x, ballV.z) < 3 && Math.hypot(bp.x - opp.mesh.position.x, bp.z - opp.mesh.position.z) < 16;
         if (still && Math.random() < 0.4) startHaul(opp, [{ x: bp.x, z: bp.z }], true);      // shove their goal over the ball
         else park(opp, CHEEKY[Math.floor(Math.random() * CHEEKY.length)]);      // hide it somewhere awkward
@@ -1477,17 +1538,17 @@
     }
 
     k.update = dt => {
-      if (!is('keeper')) p.speed = KID_RUN;
+      if (!is('keeper')) { p.speed = K.run; p.reach = p.hb * 0.9; }
       k.t += dt;
       for (const c in k.cd) k.cd[c] -= dt;
       if (k.pause > 0) { k.pause -= dt; p.target = null; return; }
       k.think -= dt;
       if (k.think <= 0) {
-        k.think = rnd(0.15, 0.35);
+        k.think = rnd(0.15, 0.35) * K.react;
         k.seen = landSpot();
         if (k.state === 'attack' && !is('notouch') && !is('keeper')) decide();   // no goal moves while nobody may touch the nets
       }
-      if (is('keeper')) { k.jam = k.stuck = k.back = k.charge = 0; k.shotIn = -1; return keep(); }
+      if (is('keeper')) { k.jam = k.stuck = k.back = k.charge = 0; k.shotIn = -1; return keep(dt); }
       // Ball pinned against the boundary with the kid pushing at it: back off for a moment and come at it again
       const bp = ball.position, pp = p.mesh.position, still = !ballV.x && !ballV.z && Math.hypot(bp.x - pp.x, bp.z - pp.z) < 4.5;
       k.stuck = still && k.state === 'attack' ? k.stuck + dt : Math.max(0, k.stuck - dt);
@@ -1810,8 +1871,8 @@
   function say(ev, line, at) {
     const e = SAY[ev];
     if (phase === 'overlay' || (!e.force && (T < sayCd || Math.random() > e.p))) return;
-    const m = e[mood()], mix = m && Math.random() < 0.6;
-    bubbleIn.textContent = line || pick(mix ? m : e.lines);
+    const m = e[mood()], mix = m && Math.random() < 0.6, x = e['a' + age];   // a few lines are only for the 4 or 8-year-old
+    bubbleIn.textContent = line || pick(x && Math.random() < 0.4 ? x : mix ? m : e.lines);
     S.babble(bubbleIn.textContent, ev === 'neighbour' ? 'nb' : ev === 'mum' ? 'mum' : 'kid', e.ms > 2500 ? 0.6 : 0);   // long bubbles are rule or tea calls: let the chime / bell go first
     if (mix && mood() === 'sulk' && phase === 'play' && !players[1].carry) pose(players[1], 'stamp', 1.2);   // a sulky line: stamp about briefly
     bubbleEl.hidden = false;
@@ -1857,7 +1918,7 @@
   function endRule(announce) {
     if (is('giant')) setBall(1);
     const was = rule.id;
-    rule.id = null; ruleEl.hidden = true; ruleT = rnd(30, 45);
+    rule.id = null; ruleEl.hidden = true; ruleT = rnd(30, 45) * K.rules;
     if (was && announce) say('ruleEnd');
   }
   function setBall(s) { BALL_R = BALL0 * s; ball.scale.setScalar(s); ball.position.y = Math.max(ball.position.y, BALL_R); }   // a ball in the air stays up (and drops when it shrinks)
@@ -1876,22 +1937,29 @@
 
   function showScore() { scoreEl.textContent = `Red ${score.red} – ${score.blue} Blue`; }
 
-  function overlay(title, html, label, fn) {
+  // The start and end screens: the kid's age is picked on the way in, and an age button starts the match (the last one picked is lit)
+  const recText = a => { const r = recOf(a); return r.w + r.l ? `Won ${r.w}, lost ${r.l}` : 'Not played yet'; };
+  function overlay(title, html, fn) {
     phase = 'overlay';
     banner.hidden = bubbleEl.hidden = true;
     endRule(false);
     document.getElementById('ovTitle').textContent = title;
     document.getElementById('ovText').innerHTML = html;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = label;
-    btn.addEventListener('click', () => { ov.hidden = true; fn(); });
-    document.getElementById('ovButtons').replaceChildren(btn);
+    const head = document.createElement('h2'), hint = document.createElement('p');
+    head.textContent = 'How old is the kid?'; hint.textContent = 'Tap an age to kick off';
+    const btns = Object.keys(AGES).map(a => {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'age' + (+a === age ? ' on' : '');
+      btn.innerHTML = `<b>${a}</b><span>${AGES[a].name}</span><small>${recText(a)}</small>`;
+      btn.addEventListener('click', () => { ov.hidden = true; setAge(+a); remember(); fn(); });
+      return btn;
+    });
+    document.getElementById('ovButtons').replaceChildren(head, hint, ...btns);
     ov.hidden = false;
-    btn.focus();
+    btns.find(b => b.classList.contains('on')).focus();
   }
 
-  function begin() { ruleT = rnd(20, 35); idleT = rnd(8, 14); dogT = rnd(45, 75); playT = 0; sayCd = 0; phase = 'play'; S.whistle(); }
+  function begin() { ruleT = rnd(20, 35) * K.rules; idleT = rnd(8, 14); dogT = rnd(45, 75); playT = 0; sayCd = 0; phase = 'play'; S.whistle(); }
   function restart() { score.red = score.blue = 0; showScore(); kickOff(true); begin(); }
 
   function newGame() {
@@ -1900,12 +1968,9 @@
     kickOff(true);
     overlay('Kickabout', `<ul>
       <li><b>Hold</b> your finger down and your red player runs to it.</li>
-      <li><b>Tap</b> near the ball to kick it where you tapped. Tap the blue goal at the top to shoot.</li>
-      <li><b>Flick</b> to chip it over the kid!</li>
-      <li>Next to a goal? Press <b>Grab goal</b> and push it about: hide yours, block theirs, park it over the ball!</li>
-      <li>Run into Blue to knock a goal out of its hands. First to ${WIN} wins.</li>
-      <li>The kid makes up rules as it goes. They apply to you both!</li>
-      <li>Things happen in a garden: Biscuit the dog, the neighbour's fence, Mum calling tea...</li></ul>`, 'Kick off', begin);
+      <li><b>Tap</b> near the ball to kick it there (tap the blue goal to shoot). <b>Flick</b> to chip it over the kid!</li>
+      <li>Next to a goal? <b>Grab goal</b> and push it about: hide yours, block theirs!</li>
+      <li>First to ${WIN}. The kid makes up rules (for you both), and things happen in a garden...</li></ul>`, begin);
   }
 
   function goal(team) {
@@ -1943,8 +2008,12 @@
     const w = decided || (score.red >= WIN ? 'red' : score.blue >= WIN ? 'blue' : null);
     decided = null;
     const tea = teaEnd; teaEnd = false;
-    if (w) S.whistle(true);
-    if (w) return overlay(w === 'red' ? 'You win!' : 'The kid wins!', `${tea ? 'Tea time! ' : ''}${w === 'red' ? 'Nice one. Same again?' : 'Cheeky. Fancy a rematch?'}<br><span class="kidsays">${pick(SAY[tea ? (w === 'red' ? 'teaLoses' : 'teaWins') : (w === 'red' ? 'kidLoses' : 'kidWins')].lines)}</span>`, 'Play again', restart);
+    if (w) {
+      S.whistle(true);
+      const r = rec[age] = recOf(age), n = ++r[w === 'red' ? 'w' : 'l'], times = n === 1 ? 'once' : n + ' times', ev = SAY[tea ? (w === 'red' ? 'teaLoses' : 'teaWins') : (w === 'red' ? 'kidLoses' : 'kidWins')], x = ev['a' + age];
+      remember();
+      return overlay(w === 'red' ? 'You win!' : 'The kid wins!', `${tea ? 'Tea time! ' : ''}${w === 'red' ? `Nice one. You've beaten the ${age}-year-old ${times}.` : `The ${age}-year-old has beaten you ${times}. Rematch?`}<br><span class="kidsays">${pick(x && Math.random() < 0.5 ? x : ev.lines)}</span>`, restart);
+    }
     kickOff(false);
     phase = 'play';
     S.whistle();
@@ -2048,7 +2117,7 @@
 
   // ---- Instant replay: every ~1/60 s of play, the transform of every animated node (and a few visibility flags) goes into a ring buffer of
   // typed arrays. After a goal the last few seconds are played back in slow motion from a low TV camera; the live game doesn't advance meanwhile. ----
-  const RP = reduceMotion ? { pre: 1.5, post: 0.3, speed: 0.6 } : { pre: 2.5, post: 0.4, speed: 0.5 }, RP_HOLD = 0.8, CAM_H = 2.4;
+  const RP = reduceMotion ? { pre: 1.2, post: 0.3, speed: 0.6 } : { pre: 1.7, post: 0.3, speed: 0.5 }, RP_HOLD = 0.5, CAM_H = 2.4;
   const RN = [ball, ...goals.map(g => g.mesh)];   // nodes whose position + rotation are recorded
   players.forEach(p => { const r = p.rig; RN.push(r.root, r.rig, r.body, r.head, ...r.hips, ...r.arms); });
   { const r = dog.rig; RN.push(r.root, r.flip, r.head, ...r.ears, ...r.legs, r.tail); }
