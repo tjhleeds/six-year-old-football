@@ -1752,6 +1752,7 @@
     const fade = props.filter(o => o.fadeMat).map(o => ({ mat: o.fadeMat, base: 1, low: 0.25, r: 3.7, o }));
     return {
       id: 'beach', group: grp, obst, props, sea: true, tall: [props[0], ...castles], fade, deck,
+      kid: { range: 1.6 },   // the sand takes the sting out of a long shot, so the kid has to shoot from further out to be as dangerous as in the garden
       west: GW + 6, westE: 0.2, hitSnd: 'soft', run: 0.93, dragK: 1.4, rest: 0.35, gF: 0.45, ring: '#ff3d7f', sky: '#9fdcf5', ground: '#e0cb98', sun: '#fff4dc',
       over: ox => ox > 0, ev: { neighbour: 'deckman', mum: 'iceCream', fetchedPool: 'fetched' }, nbOut: -0.8, nbY: 4.6,
       tea: { label: 'ICE CREAMS:', toast: 'Ice creams! Next goal wins!', end: 'Ice cream time! ', at: { x: 5, z: GL + 4.8, y: 6.2 }, snd: 'jingle' },
@@ -1994,7 +1995,7 @@
         }
       }
       if (V.sea && !own.carrier && k.cd.tide <= 0 && shore(og.z) > og.x - 3.3 && dm > 7) {   // the sea is at its net: haul it up the beach
-        k.cd.tide = rnd(15, 22);
+        k.cd.tide = rnd(15, 22) * (K.tide || 1);
         say('moveNets');
         tidy(own);   // (home is a few metres up the beach while the tide is in)
         return;
@@ -2072,7 +2073,7 @@
         k.seen = landSpot();
         if (k.state === 'attack' && !k.cheat && !is('notouch') && !is('keeper')) decide();   // no goal moves while nobody may touch the nets
       }
-      if (wcd.blue <= 0 && phase === 'play' && !ko && Math.random() < dt / 35) whistle('blue');   // now and then
+      if (wcd.blue <= 0 && phase === 'play' && !ko && Math.random() < dt / 60) whistle('blue');   // now and then
       if (k.cheat ? cheatRun(dt) : K.cheat && cheatOk() && tryCheat(dt)) return;
       if (is('keeper')) { k.jam = k.stuck = k.back = k.charge = 0; k.shotIn = -1; return keep(dt); }
       // Ball pinned against the boundary with the kid pushing at it: back off for a moment and come at it again
@@ -2410,7 +2411,7 @@
         break;
       case 'leave':
         d.speed = DOG_RUN; d.target = { x: 0, z: HZ - 2 };
-        if (pos.z > GL + 6) { d.state = 'gone'; d.mesh.visible = false; dogT = rnd(90, 140); d.mst = null; }
+        if (pos.z > GL + 6) { d.state = 'gone'; d.mesh.visible = false; dogT = rnd(100, 150); d.mst = null; }
     }
   }
 
@@ -2678,7 +2679,7 @@
     if (ko.side === 'red' && ko.idle > 1.5 && !ko.said) { ko.said = true; toast(ko.free ? 'Free kick: tap the ball!' : 'Your kick-off: tap the ball!', 2000); }
     if (ko.side === 'red' && ko.idle > 3.5) { say('koWait'); ko = null; }
   }
-  function begin() { ruleT = rnd(20, 35) * K.rules; idleT = rnd(8, 14); dogT = rnd(70, 110); playT = 0; sayCd = 0; readyGo('red'); }
+  function begin() { ruleT = rnd(20, 35) * K.rules; idleT = rnd(8, 14); dogT = rnd(80, 125); playT = 0; sayCd = 0; readyGo('red'); }
   function restart() { score.red = score.blue = 0; showScore(); kickOff(true); begin(); }
 
   function newGame() {
@@ -2779,7 +2780,7 @@
     }
     grabBtn.hidden = !label;
     grabBtn.disabled = noTouch && !!grabGoal && !!grabGoal.owner && label !== 'Drop';
-    if (label && grabBtn.textContent !== label) { grabBtn.textContent = label; grabBtn.style.fontSize = label.length > 12 ? '22px' : ''; }
+    if (label && grabBtn.textContent !== label) { grabBtn.textContent = label; grabBtn.style.fontSize = label.length > 14 ? '18px' : label.length > 9 ? '22px' : ''; }
   }
   grabBtn.addEventListener('click', () => {
     if (phase !== 'play') return;
