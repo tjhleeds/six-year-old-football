@@ -479,6 +479,46 @@
     bed.add(soil);
     gardenG.add(bed);
   }
+  // ---- The sprinkler: a tap on the patio wall, a hose across the lawn to a head that sprays for 10 s (see sprinkleStep). The spray is drops on arcs, and the wet grass a dark patch that dries out ----
+  const WET_R = 6, SPR = { x: -6, z: 14.5, t: 0, cd: 0, wet: 0 };   // spray reach (m); the head; seconds of spray, rest and wet grass left
+  const soggy = (x, z, pad = 0) => (SPR.t > 0 || SPR.wet > 0) && Math.hypot(x - SPR.x, z - SPR.z) < WET_R + pad;
+  {
+    const plastic = new THREE.MeshLambertMaterial({ color: C('#9aa3a8') }), red = new THREE.MeshLambertMaterial({ color: C('#e53935') });
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.32, 8), plastic);
+    pipe.rotation.x = Math.PI / 2; pipe.position.set(-9.6, 0.42, GL - 0.42);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.06), plastic), handle = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.07), red);
+    plate.position.set(-9.6, 0.42, GL - 0.27); handle.position.set(-9.6, 0.62, GL - 0.5);
+    gardenG.add(pipe, plate, handle);
+    const hx = SPR.x + 9.6, hz = SPR.z - (GL - 0.58), L = Math.hypot(hx, hz);
+    const hose = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, L), new THREE.MeshLambertMaterial({ color: C('#2e7d32') }));
+    hose.position.set(-9.6 + hx / 2, 0.03, GL - 0.58 + hz / 2); hose.rotation.y = Math.atan2(hx, hz);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 0.3, 10), plastic), cap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), red);
+    head.position.set(SPR.x, 0.15, SPR.z); cap.position.set(SPR.x, 0.33, SPR.z);
+    gardenG.add(hose, head, cap);
+  }
+  const sprWet = new THREE.Mesh(new THREE.CircleGeometry(WET_R, 40), new THREE.MeshBasicMaterial({ color: C('#23402a'), transparent: true, opacity: 0, depthWrite: false }));
+  sprWet.rotation.x = -Math.PI / 2; sprWet.position.set(SPR.x, 0.02, SPR.z); sprWet.visible = false; gardenG.add(sprWet);
+  const SPR_N = 110, sprPos = new Float32Array(SPR_N * 3), sprPh = [], sprAng = [];
+  for (let i = 0; i < SPR_N; i++) { sprPh.push(Math.random()); sprAng.push(Math.random() * Math.PI * 2); }
+  const sprGeo = new THREE.BufferGeometry();
+  sprGeo.setAttribute('position', new THREE.BufferAttribute(sprPos, 3));
+  const sprDrops = new THREE.Points(sprGeo, new THREE.PointsMaterial({ color: C('#e6f7ff'), size: 0.6, transparent: true, opacity: 0.85, depthWrite: false }));
+  sprDrops.frustumCulled = false; sprDrops.visible = false; gardenG.add(sprDrops);
+  let sprT = 0;
+  function sprinklerView(dt) {   // the drops arc out from the head, spinning, and fall on the lawn; the wet patch fades in and dries
+    sprT += dt;
+    sprDrops.visible = SPR.t > 0;
+    if (sprDrops.visible) {
+      for (let i = 0; i < SPR_N; i++) {
+        const u = (sprPh[i] + sprT * 0.8) % 1, a = sprAng[i] + sprT * 1.7, r = WET_R * u;
+        sprPos[i * 3] = SPR.x + Math.cos(a) * r; sprPos[i * 3 + 1] = 0.3 + 5.2 * u * (1 - u); sprPos[i * 3 + 2] = SPR.z + Math.sin(a) * r;
+      }
+      sprGeo.attributes.position.needsUpdate = true;
+    }
+    sprWet.material.opacity = SPR.t > 0 ? 0.42 : 0.3 * SPR.wet / 15;
+    sprWet.visible = sprWet.material.opacity > 0.01;
+  }
+
   // ---- Goals ----
   function makeNetTexture() {
     const cv = document.createElement('canvas');
@@ -785,6 +825,8 @@
     pull: { force: 1, ms: 1200, lines: ["Not letting you go!", "You're not getting past!"] },
     out: { force: 1, ms: 1300, lines: ['That was OUT!', 'It was out! I saw!'] },
     outOk: { force: 1, ms: 1000, lines: ['...okay it counts.'] },
+    cold: { force: 1, ms: 1300, lines: ['AAH! COLD!', 'EEEK! COLD!', 'Turn it OFF!'] },   // the sprinkler: it squeals and runs for the dry lawn
+    sprinklerKid: { force: 1, ms: 1500, lines: ['Sprinkler time!', 'Water fight!'] },   // the kid turns the tap on, rarely
     spare: { force: 1, ms: 1500, lines: ['My spare ball!', 'Two balls! Get both!'], beach: ['Ball from my bag!'] },
   };
   // Made-up rules: w = how often it's picked, dur = seconds (none: lasts until the next goal), ok = when it may be picked. Each applies to both players.
@@ -915,6 +957,7 @@
     },
     callDog() { [[1400, 0, 0.2, 2400], [2200, 0.26, 0.36, 3200]].forEach(([f, t, d, f1]) => tone('sine', f, t, d, 0.3, { f1, a: 0.02, hold: 0.8, vib: [34, 220] })); noise('bandpass', 3000, 3, 0, 0.6, 0.1, { a: 0.02 }); },   // a two-note whistle for the dog
     rip() { noise('bandpass', 900, 1.5, 0, 0.3, 0.8, { fc1: 250 }); tone('sine', 120, 0, 0.18, 0.5, { f1: 60 }); },   // a bush torn out of the ground
+    hiss() { for (let i = 0; i < 11; i++) noise('highpass', 4500, 0.6, i * 0.9, 1, 0.1, { a: 0.2 }); },   // the sprinkler: a long hiss, stitched from one-second bursts of noise
     clatter() { tone('sine', 140, 0, 0.07, 0.5, { f1: 90 }); for (let i = 0; i < 7; i++) noise('bandpass', rnd(1800, 5500), 7, rnd(0, 0.22), 0.02, 0.7); },   // a rattle of frame and net
   };
   const S = {};
@@ -1263,9 +1306,14 @@
 
   // Players run toward their target (a held finger, a tapped spot, or whatever the kid wants) and stop quickly without one
   function stepPlayer(p, dt) {
-    const pos = p.mesh.position, v = p.v, t = p.target;
+    const pos = p.mesh.position, v = p.v;
+    let t = p.target;
     p.kickCd -= dt; p.slowT -= dt;
     let wx = 0, wz = 0;
+    if (t && p === players[1] && soggy(t.x, t.z, 0.5)) {   // the kid never runs for the wet grass: its target moves to the edge of it
+      const ex = t.x - SPR.x, ez = t.z - SPR.z, ed = Math.hypot(ex, ez) || 1;
+      t = { x: SPR.x + ex / ed * (WET_R + 0.5), z: SPR.z + ez / ed * (WET_R + 0.5), hold: t.hold };
+    }
     if (t) {
       const dx = t.x - pos.x, dz = t.z - pos.z, d = Math.hypot(dx, dz);
       if (d < 0.3 && !t.hold) p.target = null;
@@ -1429,7 +1477,7 @@
       if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; if (Math.abs(ballV.z) > 2.5) S.hit(V.hitSnd, Math.abs(ballV.z)); ballV.z *= -BOUNCE; }
       roll(nx - bp.x, nz - bp.z);
       bp.x = nx; bp.z = nz;
-      const f = Math.exp(-(air ? AIR_DRAG : wet ? (swim ? 4.5 : 6) : BALL_DRAG * V.dragK * (is('giant') ? 2 : 1)) * dt);   // a giant ball rolls half as far; sand and water slow it a lot
+      const f = Math.exp(-(air ? AIR_DRAG : wet ? (swim ? 4.5 : 6) : BALL_DRAG * V.dragK * (is('giant') ? 2 : 1) * (soggy(bp.x, bp.z) ? 0.3 : 1)) * dt);   // a giant ball rolls half as far; sand and water slow it a lot; wet grass lets it skid
       ballV.x *= f; ballV.z *= f;
       if (!air && !swim && Math.hypot(ballV.x, ballV.z) < STOP) ballV.x = ballV.z = 0;
     }
@@ -1497,7 +1545,7 @@
   const PI = Math.PI;
   const VENUES = {
     garden: {
-      id: 'garden', group: gardenG, obst: GOBST, tall: [GOBST[0], GOBST[1]], fade: gardenFade, spare: { x: 8.2, z: -15.6 },   // (the spare comes out of the shed's front)
+      id: 'garden', group: gardenG, obst: GOBST, tall: [GOBST[0], GOBST[1]], fade: gardenFade, spare: { x: 8.2, z: -15.6 }, tap: { x: -9.6, z: GL - 0.5 },   // (the spare comes out of the shed's front; the tap is on the patio wall)
       west: GW, westE: BOUNCE, hitSnd: 'wood', run: 1, dragK: 1, rest: REST, gF: GROUND_F, ring: '#ffd23f', sky: '#a9d8f5', ground: '#6a8a45', sun: '#fff0cf',
       over: () => true, ev: {}, nbOut: -0.3, nbY: 5.2,
       tea: { label: 'TEA TIME:', toast: "Tea's ready! Next goal wins!", end: 'Tea time! ', at: { x: 0, z: GL + 6, y: 2 }, snd: 'bell' },
@@ -1818,9 +1866,10 @@
   function makeKid(p, other) {
     const me = p.team, s = me === 'blue' ? -1 : 1;      // s: sign of z at the kid's own end
     const own = goals.find(g => g.owner === me), opp = goals.find(g => g.owner !== me);
-    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45), cheat: rnd(8, 16), tide: 4, clear: 3, plonk: rnd(20, 35), unplonk: 0 }, mine: null, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0, cheat: null, held: false, tryT: -9, outAt: 0 };
+    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45), cheat: rnd(8, 16), tide: 4, clear: 3, plonk: rnd(20, 35), unplonk: 0, cold: 0 }, mine: null, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0, cheat: null, held: false, tryT: -9, outAt: 0 };
     // Heads for a spot, steering round the clutter. Carrying a goal it goes straight in the last stretch: the spot may be hard against something on purpose
     const to = (x, z) => {
+      if (soggy(x, z, 0.5)) { const dx = x - SPR.x, dz = z - SPR.z, d = Math.hypot(dx, dz) || 1; x = SPR.x + dx / d * (WET_R + 0.5); z = SPR.z + dz / d * (WET_R + 0.5); }   // keeps off the wet grass
       const pp = p.mesh.position, rad = p.carry ? p.carry.prop ? PLAYER_R + p.carry.sz + 0.4 : 2.6 : PLAYER_R + 0.3, t = p.carry ? { x, z } : fixTarget(x, z, rad);
       p.target = p.carry && Math.hypot(t.x - pp.x, t.z - pp.z) < 7 ? t : via(pp.x, pp.z, t.x, t.z, rad, 2, p.carry);
     };
@@ -2072,6 +2121,14 @@
       if (!is('keeper')) { p.speed = K.run; p.reach = p.hb * 0.9; }
       k.t += dt;
       for (const c in k.cd) k.cd[c] -= dt;
+      const q = p.mesh.position, nearSpray = Math.hypot(q.x - SPR.x, q.z - SPR.z);
+      if (SPR.t > 0 && nearSpray < WET_R + 2) {   // in the spray: run for the dry lawn, squealing
+        if (k.cd.cold <= 0) { say('cold'); k.cd.cold = 3; }
+        const dx = q.x - SPR.x, dz = q.z - SPR.z, d = Math.hypot(dx, dz) || 1;
+        p.target = fixTarget(SPR.x + dx / d * (WET_R + 3.5), SPR.z + dz / d * (WET_R + 3.5), PLAYER_R);
+        return;
+      }
+      if (V.tap && SPR.cd <= 0 && SPR.t <= 0 && Math.hypot(q.x - V.tap.x, q.z - V.tap.z) < 4 && Math.random() < dt / 20) { say('sprinklerKid'); startSprinkler('kid'); }   // now and then, when it is by the tap
       if (k.pause > 0) { k.pause -= dt; p.target = null; return; }
       k.think -= dt;
       if (k.think <= 0) {
@@ -2536,7 +2593,7 @@
     wcd.red = 0; wcd.blue = rnd(15, 35);
     fence = null; nb.visible = false; ball.visible = true; ball.position.y = BALL_R; ballV.y = 0; document.body.classList.remove('fencing');
     teaOn = teaEnd = false; playT = 0; fenceCd = 0; tideMsg = 0; vanT = 0;
-    resetProps();
+    resetProps(); SPR.t = SPR.wet = SPR.cd = 0;
     if (V.reset) { V.reset(); loadObst(); }
   }
 
@@ -2636,7 +2693,7 @@
     }
     roll(nx - bp.x, nz - bp.z, b.m);
     bp.x = nx; bp.z = nz;
-    const f = Math.exp(-BALL_DRAG * V.dragK * dt);
+    const f = Math.exp(-BALL_DRAG * V.dragK * (soggy(bp.x, bp.z) ? 0.3 : 1) * dt);
     v.x *= f; v.z *= f;
     if (Math.hypot(v.x, v.z) < STOP) v.x = v.z = 0;
     goals.forEach(g => hitGoal(g, dt, b));
@@ -2815,15 +2872,28 @@
     sureT = setTimeout(disarm, 3000);
   });
 
+  // ---- The sprinkler (garden only): the Grab button turns it on when Red is by the tap, and the kid does now and then. It sprays 10 s; the grass stays wet 15 s after, and the tap rests 40 s. ----
+  function startSprinkler(by) {
+    SPR.t = 10; S.hiss();
+    toast(by === 'red' ? 'Sprinkler on!' : 'The kid turned the sprinkler on!', 1600);
+  }
+  function sprinkleStep(dt) {
+    const s = SPR;
+    s.cd = Math.max(0, s.cd - dt);
+    if (s.t > 0) { if ((s.t -= dt) <= 0) { s.t = 0; s.wet = 15; s.cd = 40; } }
+    else s.wet = Math.max(0, s.wet - dt);
+  }
+
   // ---- Grab / Drop button: shows when Red is near a goal or prop nobody is holding, or is holding one ----
   const grabBtn = document.getElementById('grab');
-  let grabGoal = null, hinted = false;
+  let grabGoal = null, hinted = false, tapNear = false;
   function updateGrab() {
     const me = players[0], pp = me.mesh.position, noTouch = is('notouch');
-    grabGoal = null;
+    grabGoal = null; tapNear = false;
     let label = '';
     if (phase === 'play') {
       if (me.carry) label = 'Drop';
+      else if (V.tap && SPR.cd <= 0 && SPR.t <= 0 && Math.hypot(pp.x - V.tap.x, pp.z - V.tap.z) < 2.6) { tapNear = true; label = 'Turn on sprinkler'; }   // (by the tap, that wins over anything nearby)
       else {
         let best = 1.8;   // the gap to the goal's edge (a net's centre is 3.2 m from it) or the prop's surface; nets win a tie
         for (const g of goals.concat(V.props)) {
@@ -2845,7 +2915,7 @@
   }
   grabBtn.addEventListener('click', () => {
     if (phase !== 'play') return;
-    if (players[0].carry) drop(players[0]); else if (grabGoal) grab(players[0], grabGoal);
+    if (players[0].carry) drop(players[0]); else if (grabGoal) grab(players[0], grabGoal); else if (tapNear) startSprinkler('red');
   });
 
   const whistleBtn = document.getElementById('whistle'), wring = document.getElementById('wring');
@@ -3055,6 +3125,7 @@
   function frame(dt) {
     if (phase === 'overlay') return;
     T += dt;
+    sprinkleStep(dt);
     if (phase === 'goal' && (pauseT -= dt) <= 0) return rpWant ? startReplay() : afterGoal();
     if (bannerT > 0 && (bannerT -= dt) <= 0 && phase === 'play') banner.hidden = true;
     if (ko) koStep(dt);
@@ -3101,6 +3172,7 @@
     if (t || flash.t > 0) marker.position.set((t || flash).x, 0.04, (t || flash).z);
     ballVisuals(dt);
     fadeCanopies(dt);
+    sprinklerView(dt);
     if (V.tick) V.tick(dt);
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
