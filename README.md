@@ -12,7 +12,7 @@ Open any file in a web browser. It needs an internet connection to load the 3D l
 
 ## How to play (`index.html`)
 
-You are Red (red net at the bottom) and attack the blue net at the top of the screen. Blue is the computer kid. First to 5 wins.
+You are Red (red net at the bottom) and attack the blue net at the top of the screen. Blue is the computer kid. First to 5 wins. On the start and end screens you pick **how old the kid is** (see below), and tapping an age kicks off.
 
 - **Press and hold** anywhere: your player runs towards your finger and follows it. Let go and they stop.
 - **Quick tap**: if the ball is within about 2.5 m of you, you kick it hard and flat towards the spot you tapped (tap the blue goal to shoot). If it is out of reach you just run to that spot.
@@ -41,7 +41,15 @@ They turn smoothly to face where they are running (or the ball when standing sti
 
 ## The kid
 
-It chases the ball, dribbles at your net and shoots when the mouth is open. It reacts a moment late, misses sometimes and runs a bit slower than you. About a quarter of its shots are chips: over you when you stand between the ball and your net, or from 15 to 20 m, landing just short so the bounce goes in, and now and then (at most once every 40 s) a daft over-ambitious chip at a side fence. Now and then it also drags its own net out of the way of a shot, puts nets back, or gets cheeky: it hides your net at a hand-made spot (mouth against the shed wall, the tree, the flower bed, the paddling pool or a fence) or pushes it over the ball. It steers round the clutter, and if it gets wedged it drops what it's doing and re-plans.
+It chases the ball, dribbles at your net and shoots when the mouth is open. It reacts a moment late, misses sometimes and runs a bit slower than you (that is the 6-year-old; see below for 4 and 8). About a quarter of its shots are chips: over you when you stand between the ball and your net, or from 15 to 20 m, landing just short so the bounce goes in, and now and then (at most once every 40 s) a daft over-ambitious chip at a side fence. Now and then it also drags its own net out of the way of a shot, puts nets back, or gets cheeky: it hides your net at a hand-made spot (mouth against the shed wall, the tree, the flower bed, the paddling pool or a fence) or pushes it over the ball. It steers round the clutter, and if it gets wedged it drops what it's doing and re-plans.
+
+## How old is the kid?
+
+Three difficulty levels, picked with big buttons ("4: distracted, cheats a LOT", "6: the real deal", "8: quick feet, no mercy"). The last pick is remembered and lit up, and each button shows your record against that age ("Won 3, lost 1"); both live in `localStorage` (if the browser blocks it, the kid is 6 and nothing is saved). The end screen says things like "You've beaten the 6-year-old 4 times".
+
+The whole difference is one table, `AGES`, near the top of the script (a row per age: speed, reaction time, distraction, shot aim and wildness, chip and daft-chip frequency, shooting range, how often it drags its own net out of the way, how cheeky it is, how often it makes up rules, its height, and its keeper skill). 6 is the baseline described elsewhere in this file. The 4-year-old is slow, easily distracted, sprays shots about, rarely chips, makes up rules more often, moves nets more and is a poor keeper, and is a bit smaller. The 8-year-old is fast, accurate, chips more, plays more "properly" (fewer cheeky net moves and rules) and is a better keeper and taller. Each age also has a few extra lines ("I'm FOUR!", "My turn!", "Too easy.", "Get good, Dad!").
+
+Measured with a scripted stand-in for a decent but human-ish adult (it reacts late, dithers and fluffs some kicks), over 100 matches each, it wins about 95% against the 4, 80% against the 6 and 47% against the 8.
 
 ## The kid talks, and makes up rules
 
@@ -51,7 +59,7 @@ It chases the ball, dribbles at your net and shoots when the mouth is open. It r
   - **Next goal is DOUBLE**: the next goal scores 2, even past 5. Ends at the next goal.
   - **Next goal WINS**: only when the kid is 2+ behind and you have 3+. Whoever scores next wins the match, so the kid can talk itself out of a match it was losing anyway.
   - **Hands off the nets** (15 s): nobody can grab a goal (the button greys out) and the kid stops hauling.
-  - **Kid's in goal** (12 s): it stands in front of its own net, shuffles after the ball, bats it away and sometimes lunges the wrong way. It doesn't attack. It stands 3.6 m out and only bats away balls along the ground (not bouncing ones), and it doesn't rush out to a ball in the air, so **a lob beats it**: chip it and let it bounce in. Flat shots at the corners, or moving its net, still work.
+  - **Kid's in goal** (12 s): it stands in front of its own net, shuffles after the ball, bats it away and sometimes lunges the wrong way. It doesn't attack. It stands 3.6 m out and guesses a side when a shot comes (mostly wrongly for the 4-year-old, less so for the 8-year-old), and steps back towards a lob and can jump for it, so neither a flat shot at a corner nor a lob is a certain goal: roughly a third of each go in against the 6-year-old, more against the 4 and fewer against the 8. Moving its net still works.
   - **Giant ball** (15 s): the ball is 1.6 times bigger (twice would not fit through the goal mouth) and rolls only about half as far.
 - When a timed rule runs out the kid says so ("OK that rule's finished."). At the end of a match it has a last word ("Best of seven?!" or "I WIN! I WIN!").
 
@@ -65,9 +73,9 @@ Three things interrupt the match, all in `index.html` (the kid's new lines are i
 
 ## Instant replay
 
-Every goal gets a TV-style replay (all in `index.html`). The game records the last few seconds every frame into a small ring buffer of typed arrays: the position (height included) and rotation of the ball, both goals, both characters (root and every animated limb), Biscuit and the neighbour, plus a few visible/hidden flags. After the GOAL! banner and celebration the live game freezes and the last 2.5 s before the goal (and 0.4 s after) are played back at half speed from a low camera, in front of the goal mouth and off to one side so the ball is seen crossing the line. The camera is picked per goal from a list of candidate spots: it must stay clear of the fence and clutter, and it is scored on how many ball positions it sees (not behind the shed, the tree trunk or a player, and through the mouth rather than a post). If nothing works, it falls back to a high angle behind the goal. It then follows the ball and slowly zooms in.
+Every goal gets a TV-style replay (all in `index.html`). The game records the last few seconds every frame into a small ring buffer of typed arrays: the position (height included) and rotation of the ball, both goals, both characters (root and every animated limb), Biscuit and the neighbour, plus a few visible/hidden flags. After the GOAL! banner and celebration the live game freezes and the last 1.7 s before the goal (and 0.3 s after) are played back at half speed, about 4.5 s in all, from a low camera in front of the goal mouth and off to one side so the ball is seen crossing the line. The camera is picked per goal from a list of candidate spots: it must stay clear of the fence and clutter, and it is scored on how many ball positions it sees (not behind the shed, the tree trunk or a player, and through the mouth rather than a post). If nothing works, it falls back to a high angle behind the goal. It then follows the ball and slowly zooms in.
 
-Black letterbox bars slide in, a REPLAY badge with a blinking red dot sits in the corner, and the HUD steps aside. Live sound effects are silenced; you get a whoosh going in, the net swish again as the ball goes in, and one line of commentary from the kid at the end ("Look at THAT!", or "That was offside!" when you score, or "BISCUIT!!"; the lines are in `SAY`). Tap anywhere or press **Skip** to skip. A match-ending goal gets a replay too, then the end screen; otherwise play goes back to kick-off as before. With `prefers-reduced-motion` the replay is shorter and the camera stays still on the goal mouth.
+Black letterbox bars slide in, a REPLAY badge with a blinking red dot sits in the corner, and the HUD steps aside. Live sound effects are silenced; you get a whoosh going in, the net swish again as the ball goes in, and one line of commentary from the kid at the end ("Look at THAT!", or "That was offside!" when you score, or "BISCUIT!!"; the lines are in `SAY`). Tap anywhere or press the big yellow **Skip** button to skip. A match-ending goal gets a replay too, then the end screen; otherwise play goes back to kick-off as before. With `prefers-reduced-motion` the replay is shorter and the camera stays still on the goal mouth.
 
 ## Sound
 
