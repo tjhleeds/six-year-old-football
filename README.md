@@ -4,7 +4,7 @@ A simple 3D football game that works on a phone, in portrait with one thumb. Ins
 
 There are three versions:
 
-- `index.html`: **real-time 1 v 1 against the computer kid**, with movable goals, in a back garden (the newest one, described below).
+- `index.html`: **real-time 1 v 1 against the computer kid**, with movable goals, in a back garden or on the beach (the newest one, described below).
 - `turn-based.html`: the earlier turn-based 1 v 1 (plan a move each, then both play out at once, on a full-size pitch; friend or computer).
 - `three-a-side.html`: the earlier 3-a-side version, where you drag players to knock the ball.
 
@@ -12,7 +12,7 @@ Open any file in a web browser. It needs an internet connection to load the 3D l
 
 ## How to play (`index.html`)
 
-You are Red (red net at the bottom) and attack the blue net at the top of the screen. Blue is the computer kid. First to 5 wins. On the start and end screens you pick **how old the kid is** (see below), and tapping an age kicks off.
+You are Red (red net at the bottom) and attack the blue net at the top of the screen. Blue is the computer kid. First to 5 wins. On the start and end screens you pick **where you are playing** (the back garden or the beach, see below) and **how old the kid is** (see below), and tapping an age kicks off.
 
 - **Press and hold** anywhere: your player runs towards your finger and follows it. Let go and they stop.
 - **Tap** (a press under 0.45 s that barely moves): if the ball is within about 2.5 m of you, you kick it hard and flat towards the spot you tapped (tap the blue goal to shoot). If it is out of reach you just run to that spot.
@@ -22,6 +22,10 @@ You are Red (red net at the bottom) and attack the blue net at the top of the sc
 - Run into Blue while it is carrying a goal to knock it out of its hands.
 - **Kick-off**: "Ready... GO!" with the whistle at GO. Red kicks off the first one, afterwards whoever conceded does; a white circle in the middle shows where the other player must stay until the ball is touched (if you dither, the kid is let go after about 3 s).
 - **New game** in the top bar asks "Sure?" first if a match is under way (tap again within 3 s).
+
+## Where are we playing?
+
+Two small chips on the start screen, "Back garden" and "The beach" (the last pick is remembered in `localStorage`). Both are the same 24 x 46 m play area with the same nets, kid, rules, cheats, Biscuit, replays and records (a record is per age, shared by both places). Each place brings its own scenery, clutter, ground, boundary and events: a `VENUES` entry in `index.html` holds the clutter list, how the ground slows things down and which events get another line, and everything that is only scenery lives in one group that is shown or hidden (the beach is built the first time it is picked). Only the garden is described in the next section; the beach has its own section after the characters.
 
 ## The garden
 
@@ -82,6 +86,21 @@ Three things interrupt the match, all in `index.html` (the kid's new lines are i
 - **Over the fence**: only a deliberate chip (a flick, or the kid's daft chip) whose bottom is above the fence top (1.5 m) when it reaches a side or the far fence goes over; headers and bounces rebound off the fence. Play stops for about 2 s (you can still run about; the score bar and rule card fade): the neighbour pops up at the fence, big enough to see, with a bubble ("Is this yours AGAIN?"), and lobs the ball back to open lawn near where it went out. Another inside 45 s just bounces off the fence. In bot runs it happens about once or twice a match. The patio wall at your end is never cleared.
 - **Tea time**: after 4 minutes of actual play (goal banners and stoppages don't count) Mum calls "Tea's ready!" from the house and the next goal ends the match, whoever scores it. It takes over the rule card (a "next goal wins" rule already running is the same thing). Five goals first still wins as normal. **New game** and **Play again** reset all of it.
 
+## The beach
+
+Pick "The beach" on the start screen. The play area, nets, kid and rules are the same; the place is not.
+
+- **Where the sea is, and why**: down the whole **left** side, so the tide advances sideways across the pitch and Red's and Blue's nets (both at x = 0) are hit equally. A sea at one end would only ever bother one net, and from the portrait camera an end is also hidden under the score bar or the Grab button. Along the right edge is a striped **windbreak** (the ball bounces off it) with towels and a beach bag, at the far end a row of **beach huts**, at the near end a low **sea wall** and a promenade where the ice-cream van parks. Buoys float along the left edge of the pitch.
+- **Sand**: warm sand with ripples, footprints, shells. The ball rolls with 1.4 times the drag of grass (kicks go about 70% as far), bounces less (restitution 0.35 and 45% of its speed kept, against 0.5 and 55%) and everybody runs at 93% (both players, so the kid is as fast relative to you as in the garden).
+- **The tide (the signature thing)**: the waterline starts 3.5 m inside the left edge (8.5 m left of the nets' centre line) and creeps 6.5 m across the pitch over the first 170 s of actual play (goal banners and stoppages do not count), with waves washing it in and out by up to a metre. Announcements: "The tide's coming in!" (a tenth of the way), "The sea's getting closer!" (halfway), then "Move the nets!" (the kid shouts it too) when the sea reaches the nets' edges. Every new match starts with the tide out.
+  - **Wading** halves your speed (and the kid's, and Biscuit's by 30%); rings spread round whoever is in the water.
+  - **The ball floats**: in the water it drags hard (4.5, against 1.2 on sand), does not bounce, and the waves push it back up the beach at about 1 m/s. It may go out to 6 m past the left edge (out of anyone's reach) but always comes back by itself: no stoppage.
+  - **Nets in the sea** (not held by anybody) are pushed up the beach, about 1 m/s when wholly wet and nothing once dry, and twisted a little to face up the beach, so a net left at the water's edge is slowly crooked. Tidying puts a net at home, or a few metres up the beach if the sea has come up to its home spot.
+  - **The kid**: when the water is within about a metre of its net it says "Move the nets!" and hauls it up the beach (about 3 m in from home), and now and then, once the tide is in, it cheekily drags **your** net out into the sea, mouth first ("The sea's got your goal!").
+- **Sandcastles**: three solid obstacles (low: a lob flies over). A ball hitting one at 12 m/s or more (a real kick, not a dribble), a player or Biscuit running into one at 6.5 m/s or more, or a net being rammed into one at speed, flattens it into a mound that is no longer solid, with a crumble sound and "MY CASTLE!" from the kid. The sea washes them away too ("The sea ate my castle!") when the waterline gets there. They are rebuilt for every new match. Also on the sand: a striped **umbrella** (the pole is solid, the canopy fades out when somebody is under it), a **bucket and spade** (low) and a **crab** that scuttles along the waterline.
+- **Events**: Biscuit works as in the garden (slower in the water, never lies down in it). A chip over the **windbreak** brings the **man in the deckchair**, who grumbles "Watch my sandwiches!" and lobs it back (chips over the sea, the huts or the sea wall just bounce). Tea time is **ice creams**: the van drives up and plays a music-box "Greensleeves", the rule card says "ICE CREAMS: Next goal wins!" and the next goal ends the match as usual. The kid has its own beach lines (`beach` keys in `SAY`: "I'm a crab!", "A wave did that!"...), and a soft rolling wash of waves plays every few seconds.
+- The ball ring is pink on the sand (yellow disappears on it).
+
 ## Instant replay
 
 The special goals get a TV-style replay (all in `index.html`): Biscuit's, a net pushed over the ball, chips, headers, and the goal that wins the match. Ordinary goals just get the GOAL banner (1.3 s) and a kick-off. (The recorder runs all the time.) The game records the last few seconds every frame into a small ring buffer of typed arrays: the position (height included) and rotation of the ball, both goals, both characters (root and every animated limb), Biscuit and the neighbour, plus a few visible/hidden flags. After the GOAL! banner and celebration the live game freezes and the last 1.7 s before the goal (and 0.3 s after) are played back at half speed, about 4.5 s in all, from a low camera in front of the goal mouth and off to one side so the ball is seen crossing the line. The camera is picked per goal from a list of candidate spots: it must stay clear of the fence and clutter, and it is scored on how many ball positions it sees (not behind the shed, the tree trunk or a player, and through the mouth rather than a post). If nothing works, it falls back to a high angle behind the goal. It then follows the ball and slowly zooms in.
@@ -102,4 +121,5 @@ All of it is synthesised with the Web Audio API (no audio files, no libraries), 
 
 - Built with [three.js](https://threejs.org/) r128, loaded from cdnjs.
 - Players run through the nets; only the ball hits them.
+- In the garden, the tree's canopy (and the beach umbrella's) fades out while a player or the ball is under it, so nobody disappears under the leaves.
 - A ball left still against the fence, a corner or the clutter for 4 seconds (2 seconds if it is stuck up on a roof or a head) is "fetched by the kid" and put on the nearest open lawn.
