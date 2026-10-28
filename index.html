@@ -519,6 +519,51 @@
     sprWet.visible = sprWet.material.opacity > 0.01;
   }
 
+  // ---- Rain (both venues): a shower of about 25 s. The sky and sun darken, streaks fall (one LineSegments, its buffer reused), and puddles grow on the bald patches (and on the
+  // sand at the beach) and shrink away after. A puddle slows the ball sharply and plops; the lawn is slippery while it rains (see surf). Reduced motion: fewer streaks. Shower timing: rainStep. ----
+  const RAIN_T = 25, RAIN_N = reduceMotion ? 50 : 160, RAIN_SKY = new THREE.Color('#6d7b88');
+  const rain = { on: false, t: 0, k: 0, next: 0, said: false };   // a shower is on; seconds into it; darkness 0..1; seconds of play till the next one
+  const PUDDLES = [   // venue, centre (m) and radius at full size: the lawn's bald patches, and some soft sand on the beach
+    { venue: 'garden', x: 0, z: HL - 3.5, r: 2 }, { venue: 'garden', x: 0, z: -(HL - 3.5), r: 2 }, { venue: 'garden', x: 0.6, z: 0.3, r: 2 }, { venue: 'garden', x: -8, z: 8.5, r: 1.5 },
+    { venue: 'beach', x: 1.5, z: -6, r: 1.6 }, { venue: 'beach', x: 3, z: 2, r: 1.6 }, { venue: 'beach', x: 0, z: 12, r: 1.6 },
+  ];
+  const puddleMat = new THREE.MeshBasicMaterial({ color: C('#9fd0f0'), transparent: true, opacity: 0.55, depthWrite: false });
+  for (const w of PUDDLES) {
+    w.s = 0; w.mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 28), puddleMat);
+    w.mesh.rotation.x = -Math.PI / 2; w.mesh.position.set(w.x, 0.035, w.z); w.mesh.visible = false; scene.add(w.mesh);
+  }
+  const rainHead = new Float32Array(RAIN_N * 3), rainPos = new Float32Array(RAIN_N * 6), rainGeo = new THREE.BufferGeometry();   // each streak: its head (x, y, z) and its tail (two vertices)
+  for (let i = 0; i < RAIN_N; i++) { rainHead[i * 3] = rnd(-GW - 2, GW + 2); rainHead[i * 3 + 1] = rnd(0, 9); rainHead[i * 3 + 2] = rnd(-GL - 2, GL + 2); }
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+  const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: C('#e8f4ff'), transparent: true, opacity: 0.4, depthWrite: false }));
+  rainLines.frustumCulled = false; rainLines.visible = false; scene.add(rainLines);
+  let ballPud = null;   // the puddle the ball is in (so it plops once, as it goes in)
+  const puddleAt = (x, z) => PUDDLES.find(w => w.venue === V.id && w.s > 0.4 && Math.hypot(x - w.x, z - w.z) < w.r * w.s);
+  const rainWet = () => V.id === 'garden' && rain.k > 0.05;   // the lawn stays slippery while it rains and for a while after
+  const surf = (x, z) => puddleAt(x, z) ? 4 : soggy(x, z) ? 0.3 : rainWet() ? 0.5 : 1;   // the ball's ground drag: a puddle slows it sharply, the sprinkler's wet patch lets it skid, the wet lawn a little
+  function rainView(dt) {
+    rain.k = clamp(rain.k + dt * (rain.on ? 1 / 3 : -1 / 15), 0, 1);   // darkens in 3 s, clears in 15 s
+    scene.background.set(V.sky).lerp(RAIN_SKY, 0.7 * rain.k);
+    sun.intensity = 0.8 * (1 - 0.55 * rain.k); hemi.intensity = 0.6 * (1 - 0.3 * rain.k);
+    for (const w of PUDDLES) {
+      w.s = clamp(w.s + dt * (rain.on ? 1 / 8 : -1 / 15), 0, 1);   // grows in 8 s, shrinks away in 15
+      w.mesh.visible = w.venue === V.id && w.s > 0.01;
+      w.mesh.scale.setScalar(w.r * w.s);
+    }
+    rainLines.visible = rain.k > 0.02;
+    if (!rainLines.visible) return;
+    rainLines.material.opacity = 0.4 * Math.min(1, rain.k * 3);
+    const fall = 14 * dt, drift = 2 * dt;   // m/s down, and a little wind
+    for (let i = 0; i < RAIN_N; i++) {
+      const h = rainHead, o = i * 3, q = i * 6;
+      h[o] += drift; h[o + 1] -= fall;
+      if (h[o + 1] < 0) { h[o] = rnd(-GW - 2, GW + 2); h[o + 1] = rnd(7, 9); h[o + 2] = rnd(-GL - 2, GL + 2); }
+      rainPos[q] = h[o]; rainPos[q + 1] = h[o + 1]; rainPos[q + 2] = h[o + 2];
+      rainPos[q + 3] = h[o] - 0.15; rainPos[q + 4] = h[o + 1] + 0.7; rainPos[q + 5] = h[o + 2];
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+
   // ---- Goals ----
   function makeNetTexture() {
     const cv = document.createElement('canvas');
@@ -827,6 +872,10 @@
     outOk: { force: 1, ms: 1000, lines: ['...okay it counts.'] },
     cold: { force: 1, ms: 1300, lines: ['AAH! COLD!', 'EEEK! COLD!', 'Turn it OFF!'] },   // the sprinkler: it squeals and runs for the dry lawn
     sprinklerKid: { force: 1, ms: 1500, lines: ['Sprinkler time!', 'Water fight!'] },   // the kid turns the tap on, rarely
+    rainStart: { force: 1, ms: 1600, lines: ["It's raining!"], beach: ["It's raining on the beach!"] },   // a shower starts
+    rainWet: { ms: 1500, lines: ["I'm not even wet!"] },   // a few seconds in
+    rainEnd: { force: 1, ms: 1800, lines: ['Mum says come in!'] },   // said as a joke: the game goes on
+    puddle: { p: 0.9, ms: 1200, lines: ['SPLASH!', 'Splash splash!'] },   // the kid hops into a puddle
     spare: { force: 1, ms: 1500, lines: ['My spare ball!', 'Two balls! Get both!'], beach: ['Ball from my bag!'] },
   };
   // Made-up rules: w = how often it's picked, dur = seconds (none: lasts until the next goal), ok = when it may be picked. Each applies to both players.
@@ -958,6 +1007,8 @@
     callDog() { [[1400, 0, 0.2, 2400], [2200, 0.26, 0.36, 3200]].forEach(([f, t, d, f1]) => tone('sine', f, t, d, 0.3, { f1, a: 0.02, hold: 0.8, vib: [34, 220] })); noise('bandpass', 3000, 3, 0, 0.6, 0.1, { a: 0.02 }); },   // a two-note whistle for the dog
     rip() { noise('bandpass', 900, 1.5, 0, 0.3, 0.8, { fc1: 250 }); tone('sine', 120, 0, 0.18, 0.5, { f1: 60 }); },   // a bush torn out of the ground
     hiss() { for (let i = 0; i < 11; i++) noise('highpass', 4500, 0.6, i * 0.9, 1, 0.1, { a: 0.2 }); },   // the sprinkler: a long hiss, stitched from one-second bursts of noise
+    rainHiss() { for (let i = 0; i < 25; i++) noise('highpass', 2500, 0.5, i, 1.05, 0.05, { a: 0.4 }); },   // the rain: the same trick, a quieter and darker hiss for the shower
+    thunder() { tone('sine', 70, 0, 1.8, 0.9, { f1: 28, a: 0.02 }); noise('lowpass', 260, 0.5, 0, 1.6, 0.8, { fc1: 70, a: 0.03 }); },   // a rumble as the shower starts
     clatter() { tone('sine', 140, 0, 0.07, 0.5, { f1: 90 }); for (let i = 0; i < 7; i++) noise('bandpass', rnd(1800, 5500), 7, rnd(0, 0.22), 0.02, 0.7); },   // a rattle of frame and net
   };
   const S = {};
@@ -1038,7 +1089,7 @@
     scene.add(mesh);
     const hb = team === 'red' ? 3.4 : 2.0;   // body height for the ball: it bounces off the top of the head; kicks reach 0.9 of it (the kid is lower)
     return { mesh, rig, team, hb, reach: hb * 0.9, v: { x: 0, z: 0 }, target: null, carry: null, kickCd: 0, passBall: false, speed: team === 'red' ? RUN : K.run,
-      slowT: 0, fx: { t: 0, ph: 0, amp: 0, face: 0, kick: 0, look: 0, lookA: 0, stag: 0, stagD: 1, pose: null, hold: false } };
+      slowT: 0, slipT: 0, pud: null, fx: { t: 0, ph: 0, amp: 0, face: 0, kick: 0, look: 0, lookA: 0, stag: 0, stagD: 1, pose: null, hold: false } };
   });
 
   // The kid's age: its height (the same rig scaled, and its head for the ball), and the AGES row everything else reads
@@ -1308,7 +1359,10 @@
   function stepPlayer(p, dt) {
     const pos = p.mesh.position, v = p.v;
     let t = p.target;
-    p.kickCd -= dt; p.slowT -= dt;
+    p.kickCd -= dt; p.slowT -= dt; p.slipT -= dt;
+    const pud = puddleAt(pos.x, pos.z);
+    if (pud && pud !== p.pud) { p.slipT = 0.4; S.hit('splash', 8); }   // into a puddle: slide on for a moment with little grip
+    p.pud = pud || null;
     let wx = 0, wz = 0;
     if (t && p === players[1] && soggy(t.x, t.z, 0.5)) {   // the kid never runs for the wet grass: its target moves to the edge of it
       const ex = t.x - SPR.x, ez = t.z - SPR.z, ed = Math.hypot(ex, ez) || 1;
@@ -1322,7 +1376,7 @@
         wx = dx / d * s; wz = dz / d * s;
       }
     }
-    const ax = wx - v.x, az = wz - v.z, am = Math.hypot(ax, az), a = ACCEL * dt;
+    const ax = wx - v.x, az = wz - v.z, am = Math.hypot(ax, az), a = ACCEL * dt * (p.slipT > 0 ? 0.25 : 1);
     if (am <= a) { v.x = wx; v.z = wz; } else { v.x += ax / am * a; v.z += az / am * a; }
     pos.x += v.x * dt; pos.z += v.z * dt;
     inBounds(pos, PLAYER_R);
@@ -1387,6 +1441,9 @@
     swim = inWater(bp.x, bp.z) && bp.y < BALL_R + 0.6;
     wet = swim || !!pool && Math.hypot(bp.x - pool.x, bp.z - pool.z) < pool.r && bp.y - BALL_R < pool.h;   // came down inside the rim (or into the sea): it's in the water
     if (wet && !was) { splashT = 0; splashM.position.set(bp.x, swim ? 0.06 : 0.36, bp.z); S.hit(swim ? 'splash' : 'pool', -ballV.y * 2.5); }
+    const pud = puddleAt(bp.x, bp.z);
+    if (pud && pud !== ballPud) { splashT = 0; splashM.position.set(bp.x, 0.06, bp.z); S.hit('pool', Math.hypot(ballV.x, ballV.z) + 2); }   // the pool's plop and ring, for a puddle
+    ballPud = pud || null;
     for (const o of OBST) {
       if (o === pool && wet) {   // the pool's wall holds it in
         const dx = bp.x - o.x, dz = bp.z - o.z, d = Math.hypot(dx, dz), lim = o.r - 0.3;
@@ -1477,7 +1534,7 @@
       if (Math.abs(nz) > limZ) { nz = Math.sign(nz) * limZ; if (Math.abs(ballV.z) > 2.5) S.hit(V.hitSnd, Math.abs(ballV.z)); ballV.z *= -BOUNCE; }
       roll(nx - bp.x, nz - bp.z);
       bp.x = nx; bp.z = nz;
-      const f = Math.exp(-(air ? AIR_DRAG : wet ? (swim ? 4.5 : 6) : BALL_DRAG * V.dragK * (is('giant') ? 2 : 1) * (soggy(bp.x, bp.z) ? 0.3 : 1)) * dt);   // a giant ball rolls half as far; sand and water slow it a lot; wet grass lets it skid
+      const f = Math.exp(-(air ? AIR_DRAG : wet ? (swim ? 4.5 : 6) : BALL_DRAG * V.dragK * (is('giant') ? 2 : 1) * surf(bp.x, bp.z)) * dt);   // a giant ball rolls half as far; sand and water slow it a lot; wet grass lets it skid
       ballV.x *= f; ballV.z *= f;
       if (!air && !swim && Math.hypot(ballV.x, ballV.z) < STOP) ballV.x = ballV.z = 0;
     }
@@ -1866,7 +1923,7 @@
   function makeKid(p, other) {
     const me = p.team, s = me === 'blue' ? -1 : 1;      // s: sign of z at the kid's own end
     const own = goals.find(g => g.owner === me), opp = goals.find(g => g.owner !== me);
-    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45), cheat: rnd(8, 16), tide: 4, clear: 3, plonk: rnd(20, 35), unplonk: 0, cold: 0 }, mine: null, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0, cheat: null, held: false, tryT: -9, outAt: 0 };
+    const k = { state: 'attack', t: 0, think: 0, pause: 0.8, seen: { x: 0, z: 0 }, shotIn: -1, cd: { shot: 0, defend: rnd(3, 6), cheek: rnd(10, 16), tidy: 4, fix: 8, silly: rnd(25, 45), cheat: rnd(8, 16), tide: 4, clear: 3, plonk: rnd(20, 35), unplonk: 0, cold: 0, puddle: 8 }, mine: null, stuck: 0, jam: 0, best: Infinity, bd: Infinity, bdT: 0, charge: 0, dive: null, diveT: 0, g: null, legs: [], chase: false, had: false, legT: 0, cheat: null, held: false, tryT: -9, outAt: 0 };
     // Heads for a spot, steering round the clutter. Carrying a goal it goes straight in the last stretch: the spot may be hard against something on purpose
     const to = (x, z) => {
       if (soggy(x, z, 0.5)) { const dx = x - SPR.x, dz = z - SPR.z, d = Math.hypot(dx, dz) || 1; x = SPR.x + dx / d * (WET_R + 0.5); z = SPR.z + dz / d * (WET_R + 0.5); }   // keeps off the wet grass
@@ -2129,6 +2186,18 @@
         return;
       }
       if (V.tap && SPR.cd <= 0 && SPR.t <= 0 && Math.hypot(q.x - V.tap.x, q.z - V.tap.z) < 4 && Math.random() < dt / 20) { say('sprinklerKid'); startSprinkler('kid'); }   // now and then, when it is by the tap
+      if (rain.on && !k.puddle && k.cd.puddle <= 0 && !p.carry && !k.cheat && Math.hypot(ball.position.x - q.x, ball.position.z - q.z) > 6 && Math.random() < dt / 8) {   // in the rain it may wander off to a puddle
+        const pu = PUDDLES.find(w => w.venue === V.id && w.s > 0.5 && Math.hypot(w.x - q.x, w.z - q.z) < 14);
+        if (pu) k.puddle = { pu, t: 4 };
+      }
+      if (k.puddle) {   // it runs for the puddle, hops in with a splash, and goes back to the game after a moment
+        const w = k.puddle, pu = w.pu;
+        p.target = { x: pu.x, z: pu.z };
+        if ((w.t -= dt) > 0 && Math.hypot(pu.x - q.x, pu.z - q.z) > pu.r * 0.5) return;
+        k.puddle = null; k.cd.puddle = rnd(25, 40); k.pause = 0.9;
+        pose(p, 'jump', 0.7); S.hit('pool', 9); splashT = 0; splashM.position.set(q.x, 0.06, q.z); say('puddle');
+        return;
+      }
       if (k.pause > 0) { k.pause -= dt; p.target = null; return; }
       k.think -= dt;
       if (k.think <= 0) {
@@ -2594,6 +2663,7 @@
     fence = null; nb.visible = false; ball.visible = true; ball.position.y = BALL_R; ballV.y = 0; document.body.classList.remove('fencing');
     teaOn = teaEnd = false; playT = 0; fenceCd = 0; tideMsg = 0; vanT = 0;
     resetProps(); SPR.t = SPR.wet = SPR.cd = 0;
+    Object.assign(rain, { on: false, t: 0, k: 0, next: rnd(90, 150), said: false }); PUDDLES.forEach(w => { w.s = 0; });
     if (V.reset) { V.reset(); loadObst(); }
   }
 
@@ -2724,7 +2794,8 @@
     wcd.red -= dt; wcd.blue -= dt;
     if (dog.state === 'gone' && (dogT -= dt) <= 0 && !rule.id) dogSpawn();   // never while a rule card is up: it waits at the back door
     if (!teaOn && playT >= TEA_T && !kid.cheat) callTea();   // (one silly thing at a time: the cheats finish first)
-    if (!rule.id) { if ((ruleT -= dt) <= 0) { if (kid.cheat) ruleT = 2; else startRule(); } }
+    rainStep(dt);
+    if (!rule.id) { if ((ruleT -= dt) <= 0) { if (kid.cheat || rain.on) ruleT = 2; else startRule(); } }   // (no made-up rule in the rain: it waits)
     else if (rule.dur) {
       rule.t -= dt;
       ruleFill.style.width = Math.max(0, rule.t / rule.dur * 100) + '%';
@@ -2745,7 +2816,7 @@
   // The start and end screens: the kid's age is picked on the way in, and an age button starts the match (the last one picked is lit)
   const recText = a => { const r = recOf(a); return r.w + r.l ? `Won ${r.w}, lost ${r.l}` : 'Not played yet'; };
   function overlay(title, html, fn) {
-    phase = 'overlay'; ko = null;
+    phase = 'overlay'; ko = null; rain.on = false;   // (a shower clears while the menu is up)
     banner.hidden = bubbleEl.hidden = true;
     disarm();
     endRule(false);
@@ -2882,6 +2953,20 @@
     s.cd = Math.max(0, s.cd - dt);
     if (s.t > 0) { if ((s.t -= dt) <= 0) { s.t = 0; s.wet = 15; s.cd = 40; } }
     else s.wet = Math.max(0, s.wet - dt);
+  }
+
+  // ---- Rain: a shower of about 25 s, first after 90-150 s of play and then every 150-240 s. Only in play, and never while a made-up rule is up (startRule waits for the shower to end) ----
+  function startRain() {
+    Object.assign(rain, { on: true, t: 0, said: false });
+    S.thunder(); S.rainHiss();
+    say('rainStart');
+  }
+  function rainStep(dt) {
+    if (rain.on) {
+      rain.t += dt;
+      if (!rain.said && rain.t > 4) { rain.said = true; say('rainWet'); }
+      if (rain.t >= RAIN_T) { rain.on = false; rain.next = rnd(150, 240); say('rainEnd'); }
+    } else if ((rain.next -= dt) <= 0 && !rule.id) startRain();
   }
 
   // ---- Grab / Drop button: shows when Red is near a goal or prop nobody is holding, or is holding one ----
@@ -3173,6 +3258,7 @@
     ballVisuals(dt);
     fadeCanopies(dt);
     sprinklerView(dt);
+    rainView(dt);
     if (V.tick) V.tick(dt);
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
